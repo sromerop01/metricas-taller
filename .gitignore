@@ -1,0 +1,33 @@
+# ─── Datos de entrada ───────────────────────────────────────────────────────
+# Los Excel de GESPRO y de costeo traen datos personales (correos, teléfonos,
+# nombres de responsables): no se versionan.
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+# Archivos de bloqueo que crea Excel mientras el libro está abierto
+~$*
+
+# ─── Salidas generadas por los scripts ──────────────────────────────────────
+# Se regeneran con gespro_reporte.py y gespro_correlacion.py
+# (template/reporte.html NO coincide con estos patrones y sí se versiona)
+*_reporte.html
+*_correlacion.png
+*_correlacion.xlsx
+
+# ─── Python ─────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+.pytest_cache/
+
+# ─── Sistema operativo y editores ───────────────────────────────────────────
+.DS_Store
+.vscode/
+.idea/
+
+# ─── Claude Code (configuración local) ──────────────────────────────────────
+.claude/settings.local.json

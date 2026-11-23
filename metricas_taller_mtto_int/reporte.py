@@ -1,0 +1,222 @@
+"""Generación del reporte HTML a partir de la plantilla.
+
+La estructura vive en template/reporte.html y los estilos en template/estilos.css.
+La plantilla usa tokens {{NOMBRE}} que render() reemplaza por los datos; el CSS
+se incrusta en el HTML final para que el reporte siga siendo un solo archivo.
+"""
+
+import json
+from html import escape
+from pathlib import Path
+
+import pandas as pd
+
+from metricas_taller_mtto_int.config import COLORES
+from metricas_taller_mtto_int.metricas import (
+    datos_alcance,
+    datos_calidad,
+    datos_impacto_facultad,
+    datos_interno_externo,
+    datos_por_facultad,
+    datos_por_familia,
+    metricas_ejecutivas,
+    metricas_resumen,
+    series_historico,
+)
+
+TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "template"
+
+def fmt_cop(n):
+    return f"${n:,.0f}"
+
+def render(plantilla: str, valores: dict) -> str:
+    """Reemplaza cada token {{CLAVE}} de la plantilla por su valor."""
+    for clave, valor in valores.items():
+        plantilla = plantilla.replace("{{" + clave + "}}", str(valor))
+    return plantilla
+
+def generar_html(df: pd.DataFrame, ruta_out: str):
+    m    = metricas_resumen(df)
+    ejec = metricas_ejecutivas(df)
+    ie   = datos_interno_externo(df)
+    alc  = datos_alcance(df)
+    cal  = datos_calidad(df)
+    hist = series_historico(df)
+    fac  = datos_por_facultad(df)
+    fam  = datos_por_familia(df)
+    imp  = datos_impacto_facultad(df)
+
+    # "</" escapado para que un texto con </script> no cierre el bloque de datos
+    J = lambda x: json.dumps(x, ensure_ascii=False).replace("</", "<\\/")
+    # Los textos de la hoja (facultad, familia, placa…) se escapan antes de ir al HTML
+    E = lambda x: escape(str(x))
+
+    signo_prom  = "+" if ejec["delta_prom_pct"] >= 0 else "-"
+
+    # ── Fragmentos repetitivos (filas de tablas, opciones, tarjetas) ──
+
+    opciones_facultades = ''.join(f'<option value="{E(f)}">{E(f)}</option>' for f in imp["facultades"])
+
+    tarjetas_top_fam = ''.join(f"""
+    <div class="card top-fam-card">
+      <div class="card-title">{E(fac_name)}</div>
+      <div style="font-size:13px;color:#5f5e5a;margin-bottom:8px">Familia más impactada:</div>
+      <div style="font-size:15px;font-weight:500;color:#185fa5;margin-bottom:4px">{E(imp['top_fam'][fac_name]['familia'])}</div>
+      <div style="font-size:13px;color:#5f5e5a">{imp['top_fam'][fac_name]['n']} intervenciones &nbsp;·&nbsp; ${imp['top_fam'][fac_name]['costo']:,.0f} COP</div>
+    </div>""" for fac_name in imp["facultades"] if fac_name in imp["top_fam"])
+
+    filas_resumen_facultad = ''.join(f"""
+        <tr>
+          <td><strong>{E(r['Facultad_norm'])}</strong></td>
+          <td style="text-align:right"><span class="badge badge-blue">{int(r['cantidad'])}</span></td>
+          <td style="text-align:right">${r['costo_diag']:,.0f}</td>
+          <td style="text-align:right">${r['costo_mtto']:,.0f}</td>
+          <td style="text-align:right">${r['costo_insumos']:,.0f}</td>
+          <td style="text-align:right">${r['costo_rep']:,.0f}</td>
+          <td style="text-align:right"><strong>${r['costo_total']:,.0f}</strong></td>
+          <td style="text-align:right"><span class="badge badge-green">${r['costo_prom']:,.0f}</span></td>
+        </tr>""" for r in imp["resumen"])
+
+    barras_alcance = ''.join(f"""
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+      <span style="font-size:12px;color:#5f5e5a;width:150px;flex-shrink:0">{E(r['facultad'])}</span>
+      <div style="flex:1;background:#f4f3ef;border-radius:4px;height:16px;overflow:hidden">
+        <div style="width:{r['pct_fuera']:.0f}%;height:100%;background:#EF9F27"></div>
+      </div>
+      <span style="font-size:12px;color:#5f5e5a;width:90px;text-align:right">{r['pct_fuera']:.0f}% ({r['n_fuera']}/{r['n_especificadas']})</span>
+    </div>""" for r in alc["por_facultad"])
+
+    filas_ie = ''.join(f"""
+        <tr>
+          <td><strong>{E(r['familia'])}</strong></td>
+          <td style="text-align:right"><span class="badge badge-blue">{r['n']}</span></td>
+          <td style="text-align:right">${r['costo_interno']:,.0f}</td>
+          <td style="text-align:right">${r['costo_externo']:,.0f}</td>
+          <td style="text-align:right">${r['ahorro_unit']:,.0f}</td>
+          <td style="text-align:right"><span class="badge badge-green">{r['ahorro_pct']:.0f}%</span></td>
+          <td style="text-align:right"><strong>${r['ahorro_total']:,.0f}</strong></td>
+        </tr>""" for r in ie["filas"])
+
+    chips_pendientes = ''.join(f'<span class="pendiente-chip">{E(fp)}</span>' for fp in ie["pendientes"])
+
+    # Tablas de "Intervenciones y datos pendientes": comparten el mismo juego de
+    # columnas, pero cada tabla omite las que no tienen ningún dato en sus filas
+    # (p.ej. "F. diagnóstico" en equipos sin intervenir, "Tipo" en sin tipo,
+    # "Detalle" en las tablas que no explican cada fila).
+    COLS_CALIDAD = [
+        ("solicitud", "Solicitud"),
+        ("placa", "Placa"),
+        ("familia", "Familia"),
+        ("facultad", "Facultad"),
+        ("tipo", "Tipo"),
+        ("estado", "Estado"),
+        ("fecha_eval", "F. evaluación"),
+        ("fecha_diag", "F. diagnóstico"),
+        ("detalle", "Detalle"),
+    ]
+    SIN_DATO = {"—", "Sin clasificar", "Sin facultad"}
+
+    def _celda(r, campo):
+        v = E(r[campo])
+        if campo == "placa":
+            return f"<td><strong>{v}</strong></td>"
+        if campo == "estado" and v != "—":
+            return f'<td><span class="badge badge-amber">{v}</span></td>'
+        return f"<td>{v}</td>"
+
+    def tabla_calidad(filas):
+        if not filas:
+            return '<div style="font-size:13px;color:#888780">No hay órdenes en esta categoría 🎉</div>'
+        cols = [(campo, titulo) for campo, titulo in COLS_CALIDAD
+                if any(r[campo] not in SIN_DATO for r in filas)]
+        thead = ''.join(f'<th>{titulo}</th>' for _, titulo in cols)
+        tbody = ''.join(
+            '\n        <tr>' + ''.join(_celda(r, campo) for campo, _ in cols) + '</tr>'
+            for r in filas)
+        return f'<table>\n      <thead><tr>{thead}</tr></thead>\n      <tbody>{tbody}\n      </tbody>\n    </table>'
+
+    # ── Valores para los tokens de la plantilla ──
+
+    valores = {
+        "ESTILOS": (TEMPLATE_DIR / "estilos.css").read_text(encoding="utf-8").strip(),
+
+        # Encabezado y resumen ejecutivo
+        "FECHA_CORTE": m["fecha_corte"],
+        "FECHA_GENERACION": m["fecha_generacion"],
+        "PERIODO": m["periodo"],
+        "N_TOTAL": ejec["n_total"],
+        "COSTO_TOTAL": fmt_cop(ejec["costo_total"]),
+        "AHORRO": fmt_cop(ejec["ahorro_internalizacion"]),
+        "DELTA_PROM": f"{signo_prom}{abs(ejec['delta_prom_pct']):.0f}%",
+        "PROM_CORR": fmt_cop(ejec["prom_correctivo"]),
+        "PROM_PREV": fmt_cop(ejec["prom_preventivo"]),
+        "COSTO_MARGINAL": fmt_cop(ejec["costo_marginal_prom"]),
+        "COSTO_CARGADO": fmt_cop(ejec["costo_cargado_real"]),
+        "COSTO_CARGADO_2025": fmt_cop(ejec["costo_cargado_2025"]),
+        "COSTO_ACUM_TALLER": fmt_cop(ejec["cargado_costo_acum"]),
+        "PERSONAS_TALLER": ejec["cargado_personas"],
+        "DELTA_CARGADO_2025": f"{'+' if ejec['cargado_delta_2025_pct'] >= 0 else '-'}{abs(ejec['cargado_delta_2025_pct']):.0f}%",
+        "N_PEND_COSTEO": cal["diag_sin_costo_n"],
+        "N_CON_COSTO": cal["n_con_costo"],
+
+        # Por familia (alturas dinámicas según número de barras)
+        "H_FAM_BAR": max(300, len(fam["all_fam_labels"]) * 36),
+        "H_FAM_COSTO": max(260, len(fam["labels"]) * 38),
+
+        # Por facultad
+        "OPCIONES_FACULTADES": opciones_facultades,
+        "TARJETAS_TOP_FAM": tarjetas_top_fam,
+        "FILAS_RESUMEN_FACULTAD": filas_resumen_facultad,
+        "ALC_ESPECIFICADAS": alc["total_especificadas"],
+        "ALC_TOTAL": alc["total_solicitudes"],
+        "ALC_PCT": f"{alc['pct_fuera']:.0f}",
+        "ALC_N_FUERA": alc["n_fuera"],
+        "BARRAS_ALCANCE": barras_alcance,
+
+        # Interno vs externo (secciones ocultas si no hay datos)
+        "IE_MENSAJE_VACIO": "" if ie["filas"] else
+            '<div class="card" style="color:#5f5e5a">Todavía no hay cotizaciones externas registradas '
+            'para ninguna familia. Agrega referencias en BENCHMARKS_EXTERNOS para que esta página se llene.</div>',
+        "IE_OCULTAR": "" if ie["filas"] else ' style="display:none"',
+        "PEND_OCULTAR": "" if ie["pendientes"] else ' style="display:none"',
+        "H_IE_BAR": max(220, len(ie["filas"]) * 70),
+        "FILAS_IE": filas_ie,
+        "CHIPS_PENDIENTES": chips_pendientes,
+
+        # Datos pendientes
+        "CAL_N_TOTAL": cal["n_total"],
+        "CAL_N_DIAG": cal["n_diagnosticadas"],
+        "CAL_DIAG_SIN_COSTO_N": cal["diag_sin_costo_n"],
+        "CAL_FIN_SIN_FECHA_N": cal["fin_sin_fecha_n"],
+        "CAL_FIN_SIN_COSTO_N": cal["fin_sin_costo_n"],
+        "CAL_FIN_SIN_INFORME_N": cal["fin_sin_informe_n"],
+        "CAL_SIN_TIPO_N": cal["sin_tipo_n"],
+        "CAL_NO_INTERV_N": cal["no_intervenidos_n"],
+        "CAL_FECHAS_INV_N": cal["fechas_invalidas_n"],
+        "CAL_TOTAL_DESC_N": cal["total_descuadrado_n"],
+        "CAL_REPETIDAS_N": cal["repetidas_n"],
+        "TABLA_NO_INTERV": tabla_calidad(cal["no_intervenidos"]),
+        "TABLA_DIAG_SIN_COSTO": tabla_calidad(cal["diag_sin_costo"]),
+        "TABLA_FIN_SIN_FECHA": tabla_calidad(cal["fin_sin_fecha"]),
+        "TABLA_FIN_SIN_COSTO": tabla_calidad(cal["fin_sin_costo"]),
+        "TABLA_FIN_SIN_INFORME": tabla_calidad(cal["fin_sin_informe"]),
+        "TABLA_SIN_TIPO": tabla_calidad(cal["sin_tipo"]),
+        "TABLA_FECHAS_INV": tabla_calidad(cal["fechas_invalidas"]),
+        "TABLA_TOTAL_DESC": tabla_calidad(cal["total_descuadrado"]),
+        "TABLA_REPETIDAS": tabla_calidad(cal["repetidas"]),
+
+        # Datos para las gráficas (JS)
+        "JSON_COLORES": J(COLORES),
+        "JSON_HIST": J(hist),
+        "JSON_FAC": J(fac),
+        "JSON_FAM": J(fam),
+        "JSON_IMP": J(imp),
+        "JSON_EJEC": J(ejec),
+        "JSON_IE": J(ie),
+    }
+
+    base = (TEMPLATE_DIR / "reporte.html").read_text(encoding="utf-8")
+    html = render(base, valores)
+
+    Path(ruta_out).write_text(html, encoding="utf-8")
+    print(f"✅ Reporte generado: {ruta_out}")

@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Métricas Taller de Mantenimiento Interno</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-datalabels/2.2.0/chartjs-plugin-datalabels.min.js"></script>
+<style>
+{{ESTILOS}}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🔧 Métricas Taller de Mantenimiento Interno</h1>
+  <span>Corte de datos: {{FECHA_CORTE}} &nbsp;|&nbsp; Período: {{PERIODO}} &nbsp;|&nbsp; Generado: {{FECHA_GENERACION}}</span>
+</header>
+
+<nav>
+  <button class="active" onclick="showPage(0,this)">📊 Resumen ejecutivo</button>
+  <button onclick="showPage(1,this)">🔩 Por Familia</button>
+  <button onclick="showPage(2,this)">🏛 Por Facultad</button>
+  <button onclick="showPage(3,this)">⚖️ Interno vs Externo</button>
+  <button onclick="showPage(4,this)">📋 Intervenciones y datos pendientes</button>
+</nav>
+
+<!-- ══════════════════════ PÁGINA 1: RESUMEN EJECUTIVO ══════════════════════ -->
+<div class="page active" id="p0">
+
+  <div class="periodo-badge">📅 Período de análisis: {{PERIODO}} &nbsp;·&nbsp; {{N_TOTAL}} intervenciones con costo registrado</div>
+
+  <div class="hero-grid">
+    <div class="metric">
+      <div class="metric-label">Costo total intervenido</div>
+      <div class="metric-value">{{COSTO_TOTAL}}</div>
+      <div class="metric-sub">{{N_TOTAL}} intervenciones · {{PERIODO}}</div>
+    </div>
+    <div class="metric metric-success">
+      <div class="metric-label">Ahorro por internalizar</div>
+      <div class="metric-value">{{AHORRO}}</div>
+      <div class="metric-sub">vs. tercerizar · de momento solo comparado con Instrumentos Ópticos</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Correctivo vs preventivo</div>
+      <div class="metric-value">{{PROM_CORR}} <span style="font-size:15px;color:#888780">vs</span> {{PROM_PREV}}</div>
+      <div class="metric-sub">promedio por intervención · {{DELTA_PROM}} correctivo vs preventivo</div>
+    </div>
+    <div class="metric metric-warning">
+      <div class="metric-label">Marginal vs. taller cargado</div>
+      <div class="metric-value">{{COSTO_MARGINAL}} / {{COSTO_CARGADO}}</div>
+      <div class="metric-sub">taller 2026 a la fecha: {{COSTO_ACUM_TALLER}} ({{PERSONAS_TALLER}} personas) · 2025: {{COSTO_CARGADO_2025}} ({{DELTA_CARGADO_2025}} vs 2025)</div>
+    </div>
+  </div>
+
+  <div class="row row-2">
+    <div class="card">
+      <div class="card-title">Histórico de intervenciones (cantidad)</div>
+      <div style="font-size:11px;color:#888780;margin:-6px 0 10px">
+        Incluye {{N_PEND_COSTEO}} órdenes diagnosticadas aún sin costos registrados.
+      </div>
+      <div class="chart-wrap" style="height:200px">
+        <canvas id="c-hist" role="img" aria-label="Histórico de intervenciones en cantidad"></canvas>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Histórico de intervenciones (costo)</div>
+      <div style="font-size:11px;color:#888780;margin:-6px 0 10px">
+        Basado en las {{N_CON_COSTO}} intervenciones con costo registrado.
+      </div>
+      <div class="chart-wrap" style="height:200px">
+        <canvas id="c-hist-costo" role="img" aria-label="Histórico de intervenciones en costo"></canvas>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ══════════════════════ PÁGINA 2: POR FAMILIA ══════════════════════ -->
+<div class="page" id="p1">
+  <p class="section-title">Análisis por familia de equipos</p>
+
+  <div class="row row-2">
+    <div class="card">
+      <div class="card-title">Cantidad de ítems solicitados por familia</div>
+      <div class="chart-wrap" style="height:{{H_FAM_BAR}}px">
+        <canvas id="c-fam-bar" role="img" aria-label="Ítems por familia de equipo"></canvas>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Intervenciones por familia</div>
+      <div class="chart-wrap" style="height:300px">
+        <canvas id="c-fam-pie" role="img" aria-label="Intervenciones por familia"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:22px">
+    <div class="card-title">Costo total intervenido por familia (COP)</div>
+    <div class="chart-wrap" style="height:{{H_FAM_COSTO}}px">
+      <canvas id="c-fam-costo" role="img" aria-label="Costo por familia"></canvas>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+      <div class="card-title" style="margin:0">Intervenciones por familia y facultad</div>
+    </div>
+    <div class="chart-wrap" style="height:320px">
+      <canvas id="c-cross" role="img" aria-label="Familia por facultad"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════ PÁGINA 3: POR FACULTAD ══════════════════════ -->
+<div class="page" id="p2">
+  <p class="section-title">Impacto por facultad</p>
+
+  <div class="row row-2">
+    <div class="card">
+      <div class="card-title">Equipos solicitados por facultad</div>
+      <div class="chart-wrap" style="height:260px">
+        <canvas id="c-fac-dist" role="img" aria-label="Distribución de equipos por facultad"></canvas>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Intervenciones por facultad</div>
+      <div class="chart-wrap" style="height:260px">
+        <canvas id="c-fac-interv" role="img" aria-label="Intervenciones por facultad"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:22px">
+    <div class="card-title">Costo total por facultad (COP)</div>
+    <div class="chart-wrap" style="height:260px">
+      <canvas id="c-fac-costo" role="img" aria-label="Costo por facultad"></canvas>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:22px">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+      <div class="card-title" style="margin:0">Costo acumulado de mantenimientos en el tiempo</div>
+      <select id="fac-sel" onchange="updateAcum()">
+        {{OPCIONES_FACULTADES}}
+      </select>
+    </div>
+    <div class="chart-wrap" style="height:240px">
+      <canvas id="c-acum" role="img" aria-label="Costo acumulado por facultad"></canvas>
+    </div>
+  </div>
+
+  <div class="row row-3" id="top-fam-cards">
+    {{TARJETAS_TOP_FAM}}
+  </div>
+
+  <div class="card" style="margin-top:22px">
+    <div class="card-title">Resumen por facultad</div>
+    <table>
+      <thead>
+        <tr>
+          <th>Facultad</th>
+          <th style="text-align:right">Interv.</th>
+          <th style="text-align:right">Diagnóstico</th>
+          <th style="text-align:right">M. de obra</th>
+          <th style="text-align:right">Insumos</th>
+          <th style="text-align:right">Repuestos</th>
+          <th style="text-align:right">Costo total</th>
+          <th style="text-align:right">Promedio</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{FILAS_RESUMEN_FACULTAD}}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card" style="margin-top:22px">
+    <div class="card-title">Solicitudes fuera de alcance (dato parcial)</div>
+    <div style="font-size:12px;color:#888780;margin-bottom:14px">
+      Solo {{ALC_ESPECIFICADAS}} de {{ALC_TOTAL}} solicitudes tienen este campo diligenciado —
+      el % se calcula sobre esas {{ALC_ESPECIFICADAS}}, no sobre el total.
+    </div>
+    <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:16px">
+      <span style="font-size:26px;font-weight:500;color:#1a1a18">{{ALC_PCT}}%</span>
+      <span style="font-size:13px;color:#5f5e5a">de las solicitudes con dato registrado están fuera del alcance del taller ({{ALC_N_FUERA}} de {{ALC_ESPECIFICADAS}})</span>
+    </div>
+    {{BARRAS_ALCANCE}}
+  </div>
+
+</div>
+
+<!-- ══════════════════════ PÁGINA 4: INTERNO VS EXTERNO ══════════════════════ -->
+<div class="page" id="p3">
+  <p class="section-title">Costo interno vs. externalizar</p>
+
+  {{IE_MENSAJE_VACIO}}
+
+  <div{{IE_OCULTAR}}>
+    <div class="card" style="margin-bottom:22px">
+      <div class="card-title">Costo promedio: interno vs. referencia externa (COP)</div>
+      <div class="chart-wrap" style="height:{{H_IE_BAR}}px">
+        <canvas id="c-ie-bar" role="img" aria-label="Interno vs externo por familia"></canvas>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Detalle por familia</div>
+      <table>
+        <thead>
+          <tr>
+            <th>Familia</th>
+            <th style="text-align:right">Interv.</th>
+            <th style="text-align:right">Costo interno prom.</th>
+            <th style="text-align:right">Ref. externa</th>
+            <th style="text-align:right">Ahorro / interv.</th>
+            <th style="text-align:right">Ahorro %</th>
+            <th style="text-align:right">Ahorro acumulado</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{FILAS_IE}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:22px"{{PEND_OCULTAR}}>
+    <div class="card-title">Familias sin referencia externa todavía</div>
+    <div class="pendiente-list">
+      {{CHIPS_PENDIENTES}}
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════ PÁGINA 5: INTERVENCIONES Y DATOS PENDIENTES ══════════════ -->
+<div class="page" id="p4">
+  <p class="section-title">Intervenciones y datos pendientes</p>
+
+  <div class="card" style="font-size:13px;color:#5f5e5a;margin-bottom:22px">
+    De las {{CAL_N_TOTAL}} solicitudes, <strong style="color:#1a1a18">{{CAL_N_DIAG}} están diagnosticadas</strong>
+    (es lo que cuenta el histórico de intervenciones) pero solo
+    <strong style="color:#1a1a18">{{N_CON_COSTO}} tienen costos registrados</strong>
+    (es la base de todas las métricas de costo), y
+    <strong style="color:#1a1a18">{{CAL_NO_INTERV_N}} equipos aún no se han intervenido</strong>
+    (sin diagnóstico ni mantenimiento). Este apartado lista las intervenciones pendientes
+    y los vacíos de registro, para atenderlos o completarlos en la hoja de GESPRO.
+  </div>
+
+  <div style="font-size:12px;color:#888780;margin-bottom:10px">Haz clic en una tarjeta para ver el detalle de esas órdenes.</div>
+
+  <div class="metric-grid">
+    <div class="metric metric-warning metric-sel active" onclick="showCal(0,this)">
+      <div class="metric-label">Equipos sin intervenir</div>
+      <div class="metric-value">{{CAL_NO_INTERV_N}}</div>
+      <div class="metric-sub">sin diagnóstico ni mantenimiento</div>
+    </div>
+    <div class="metric metric-warning metric-sel" onclick="showCal(1,this)">
+      <div class="metric-label">Diagnosticadas sin costos</div>
+      <div class="metric-value">{{CAL_DIAG_SIN_COSTO_N}}</div>
+      <div class="metric-sub">no suman en las métricas de costo</div>
+    </div>
+    <div class="metric metric-warning metric-sel" onclick="showCal(2,this)">
+      <div class="metric-label">Finalizadas sin fecha de fin</div>
+      <div class="metric-value">{{CAL_FIN_SIN_FECHA_N}}</div>
+      <div class="metric-sub">se ubican por fecha de diagnóstico</div>
+    </div>
+    <div class="metric metric-warning metric-sel" onclick="showCal(3,this)">
+      <div class="metric-label">Finalizadas sin costos</div>
+      <div class="metric-value">{{CAL_FIN_SIN_COSTO_N}}</div>
+      <div class="metric-sub">trabajo cerrado sin costo registrado</div>
+    </div>
+    <div class="metric metric-warning metric-sel" onclick="showCal(4,this)">
+      <div class="metric-label">Finalizadas sin informe</div>
+      <div class="metric-value">{{CAL_FIN_SIN_INFORME_N}}</div>
+      <div class="metric-sub">informe distinto de "REALIZADA"</div>
+    </div>
+    <div class="metric metric-warning metric-sel" onclick="showCal(5,this)">
+      <div class="metric-label">Sin tipo de mantenimiento</div>
+      <div class="metric-value">{{CAL_SIN_TIPO_N}}</div>
+      <div class="metric-sub">quedan como "Sin clasificar"</div>
+    </div>
+    <div class="metric metric-warning metric-sel" onclick="showCal(6,this)">
+      <div class="metric-label">Fechas inválidas</div>
+      <div class="metric-value">{{CAL_FECHAS_INV_N}}</div>
+      <div class="metric-sub">mal digitadas, faltantes o fuera de orden</div>
+    </div>
+    <div class="metric metric-warning metric-sel" onclick="showCal(7,this)">
+      <div class="metric-label">Costo total descuadrado</div>
+      <div class="metric-value">{{CAL_TOTAL_DESC_N}}</div>
+      <div class="metric-sub">no es la suma de sus componentes</div>
+    </div>
+    <div class="metric metric-warning metric-sel" onclick="showCal(8,this)">
+      <div class="metric-label">Órdenes repetidas</div>
+      <div class="metric-value">{{CAL_REPETIDAS_N}}</div>
+      <div class="metric-sub">marcadas REPETIDO o con placa en otra orden</div>
+    </div>
+  </div>
+
+  <div class="card cal-tabla">
+    <div class="card-title">Equipos sin intervenir ({{CAL_NO_INTERV_N}})</div>
+    {{TABLA_NO_INTERV}}
+  </div>
+
+  <div class="card cal-tabla" style="display:none">
+    <div class="card-title">Órdenes diagnosticadas sin costos registrados ({{CAL_DIAG_SIN_COSTO_N}})</div>
+    {{TABLA_DIAG_SIN_COSTO}}
+  </div>
+
+  <div class="card cal-tabla" style="display:none">
+    <div class="card-title">Órdenes finalizadas sin fecha de fin de mantenimiento ({{CAL_FIN_SIN_FECHA_N}})</div>
+    {{TABLA_FIN_SIN_FECHA}}
+  </div>
+
+  <div class="card cal-tabla" style="display:none">
+    <div class="card-title">Órdenes finalizadas sin costos ({{CAL_FIN_SIN_COSTO_N}})</div>
+    {{TABLA_FIN_SIN_COSTO}}
+  </div>
+
+  <div class="card cal-tabla" style="display:none">
+    <div class="card-title">Órdenes finalizadas sin informe ({{CAL_FIN_SIN_INFORME_N}})</div>
+    {{TABLA_FIN_SIN_INFORME}}
+  </div>
+
+  <div class="card cal-tabla" style="display:none">
+    <div class="card-title">Órdenes sin tipo de mantenimiento ({{CAL_SIN_TIPO_N}})</div>
+    {{TABLA_SIN_TIPO}}
+  </div>
+
+  <div class="card cal-tabla" style="display:none">
+    <div class="card-title">Órdenes con fechas inválidas ({{CAL_FECHAS_INV_N}})</div>
+    {{TABLA_FECHAS_INV}}
+  </div>
+
+  <div class="card cal-tabla" style="display:none">
+    <div class="card-title">Órdenes cuyo costo total no cuadra con sus componentes ({{CAL_TOTAL_DESC_N}})</div>
+    {{TABLA_TOTAL_DESC}}
+  </div>
+
+  <div class="card cal-tabla" style="display:none">
+    <div class="card-title">Órdenes repetidas o con placa en otra orden ({{CAL_REPETIDAS_N}})</div>
+    {{TABLA_REPETIDAS}}
+  </div>
+</div>
+
+<!-- ══════════════════════ SCRIPTS ══════════════════════ -->
+<script>
+const COLORS = {{JSON_COLORES}};
+const histData = {{JSON_HIST}};
+const facData  = {{JSON_FAC}};
+const famData  = {{JSON_FAM}};
+const impData  = {{JSON_IMP}};
+const ejecData = {{JSON_EJEC}};
+const ieData   = {{JSON_IE}};
+
+function fmtCOP(n){ return '$' + Math.round(n).toLocaleString('es-CO'); }
+
+Chart.register(ChartDataLabels);
+Chart.defaults.set('plugins.datalabels', { display: false });
+
+function showPage(idx, btn){
+  document.querySelectorAll('.page').forEach((p,i) => p.classList.toggle('active', i===idx));
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+// P5 — cada tarjeta muestra su tabla de detalle
+function showCal(idx, el){
+  document.querySelectorAll('.cal-tabla').forEach((t,i) => t.style.display = i===idx ? '' : 'none');
+  document.querySelectorAll('.metric-sel').forEach(m => m.classList.remove('active'));
+  el.classList.add('active');
+}
+
+const gridColor = 'rgba(0,0,0,0.07)';
+const textColor = '#5f5e5a';
+const baseOpts = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: { legend: { display: false } },
+  scales: {
+    x: { ticks: { color: textColor, font:{size:11} }, grid: { color: gridColor } },
+    y: { ticks: { color: textColor, font:{size:11}, callback: v => Math.round(v).toLocaleString('es-CO') }, grid: { color: gridColor } },
+  }
+};
+
+// P1 — Histórico (cantidad y costo, uno al lado del otro)
+function buildHist(canvasId, tipo){
+  const isCosto = tipo === 'costo';
+  const data = isCosto ? histData.costo : histData.cantidad;
+  new Chart(document.getElementById(canvasId), {
+    type: 'bar',
+    data: {
+      labels: histData.labels,
+      datasets: [{ data: data, backgroundColor: '#378ADD', borderRadius: 4, borderWidth: 0 }]
+    },
+    options: {
+      indexAxis: isCosto ? 'y' : 'x',
+      responsive:true, maintainAspectRatio:false,
+      layout: isCosto ? { padding: { right: 46 } } : { padding: { top: 18 } },
+      plugins: {
+        legend:{display:false},
+        tooltip:{ callbacks:{ label: ctx => isCosto ? fmtCOP(ctx.raw) : ctx.raw + ' intervenciones' } },
+        datalabels: {
+          display: true,
+          anchor: 'end', align: 'end',
+          color: '#185fa5', font: { size: 11, weight: '600' },
+          formatter: v => isCosto ? '$'+Math.round(v/1000)+'K' : v,
+        },
+      },
+      scales: isCosto ? {
+        x: { ticks:{color:textColor, font:{size:11}, callback: v => '$'+Math.round(v/1000)+'K' }, grid:{color:gridColor} },
+        y: { ticks:{color:textColor, font:{size:11}}, grid:{display:false} }
+      } : {
+        x: { ticks:{color:textColor, font:{size:11}, maxRotation:30}, grid:{color:gridColor} },
+        y: { ticks:{color:textColor, font:{size:11}}, grid:{color:gridColor} }
+      }
+    }
+  });
+}
+buildHist('c-hist', 'cantidad');
+buildHist('c-hist-costo', 'costo');
+
+// P2 — color fijo por familia, consistente en las 3 gráficas de esta página
+const famColorMap = {};
+famData.all_fam_labels.forEach((l,i) => { famColorMap[l] = COLORS[i % COLORS.length]; });
+const famColor = l => famColorMap[l] || '#B4B2A9';
+
+// P2 — Barras familia (todos los ítems)
+new Chart(document.getElementById('c-fam-bar'), {
+  type: 'bar',
+  data: {
+    labels: famData.all_fam_labels,
+    datasets: [{ data: famData.all_fam_n, backgroundColor: famData.all_fam_labels.map(famColor), borderWidth:0, borderRadius:4 }]
+  },
+  options: {
+    responsive:true, maintainAspectRatio:false,
+    layout: { padding: { top: 18 } },
+    plugins: {
+      legend:{display:false},
+      tooltip:{ callbacks:{ label: ctx => ` ${ctx.raw} ítems` } },
+      datalabels: {
+        display: true,
+        anchor: 'end', align: 'end',
+        color: '#185fa5', font: { size: 11, weight: '600' },
+      },
+    },
+    scales: {
+      x: { ticks:{color:textColor, font:{size:11}, maxRotation:35}, grid:{color:gridColor} },
+      y: { ticks:{color:textColor, font:{size:11}}, grid:{color:gridColor} }
+    }
+  }
+});
+
+// P2 — Torta familia (todas las intervenciones realizadas, tengan o no costo)
+const famPieTotal = famData.realizadas_n.reduce((a,b) => a+b, 0);
+new Chart(document.getElementById('c-fam-pie'), {
+  type: 'doughnut',
+  data: {
+    labels: famData.realizadas_labels,
+    datasets: [{ data: famData.realizadas_n, backgroundColor: famData.realizadas_labels.map(famColor), borderWidth:2, borderColor:'#fff' }]
+  },
+  options: {
+    responsive:true, maintainAspectRatio:false,
+    plugins: {
+      legend: { display:true, position:'right', labels:{ font:{size:11}, color:textColor, boxWidth:12, padding:8 } },
+      tooltip: { callbacks:{ label: ctx => ` ${ctx.label}: ${ctx.raw} (${(ctx.raw/famPieTotal*100).toFixed(1)}%)` } },
+      datalabels: {
+        display: true,
+        color: '#fff', font: { size: 12, weight: '700' },
+        formatter: v => (v/famPieTotal*100).toFixed(0) + '%',
+      },
+    }
+  }
+});
+
+// P2 — Costo por familia (horizontal)
+new Chart(document.getElementById('c-fam-costo'), {
+  type: 'bar',
+  data: {
+    labels: famData.labels,
+    datasets: [{ data: famData.costos, backgroundColor: famData.labels.map(famColor), borderWidth:0, borderRadius:4 }]
+  },
+  options: {
+    indexAxis: 'y',
+    responsive:true, maintainAspectRatio:false,
+    layout: { padding: { right: 46 } },
+    plugins: {
+      legend:{display:false},
+      tooltip:{ callbacks:{ label: ctx => fmtCOP(ctx.raw) } },
+      datalabels: {
+        display: true,
+        anchor: 'end', align: 'end',
+        color: '#185fa5', font: { size: 11, weight: '600' },
+        formatter: v => '$'+Math.round(v/1000)+'K',
+      },
+    },
+    scales: {
+      x: { ticks:{color:textColor, font:{size:11}, callback: v => '$'+Math.round(v/1000)+'K'}, grid:{color:gridColor} },
+      y: { ticks:{color:textColor, font:{size:11}}, grid:{display:false} }
+    }
+  }
+});
+
+// P2 — Cross familia x facultad (barras agrupadas)
+const crossDs = famData.facultades.map((fac,i) => ({
+  label: fac,
+  data: famData.cross_matrix[fac],
+  backgroundColor: COLORS[i % COLORS.length],
+  borderWidth: 0,
+  borderRadius: 3,
+}));
+new Chart(document.getElementById('c-cross'), {
+  type: 'bar',
+  data: { labels: famData.labels, datasets: crossDs },
+  options: {
+    responsive:true, maintainAspectRatio:false,
+    plugins: {
+      legend: { display:true, position:'top', labels:{ font:{size:11}, color:textColor, boxWidth:12, padding:10 } },
+      tooltip: { callbacks:{ label: ctx => ` ${ctx.dataset.label}: ${ctx.raw} intervenciones` } }
+    },
+    scales: {
+      x: { ticks:{color:textColor, font:{size:10}, maxRotation:25}, grid:{color:gridColor} },
+      y: { ticks:{color:textColor, font:{size:11}}, grid:{color:gridColor} }
+    }
+  }
+});
+
+// P3 — color fijo por facultad, consistente en las 3 gráficas de esta página
+const facColorMap = {};
+facData.dist_labels.forEach((l,i) => { facColorMap[l] = COLORS[i % COLORS.length]; });
+const facColor = l => facColorMap[l] || '#B4B2A9';
+
+// P3 — Equipos solicitados por facultad (barras)
+new Chart(document.getElementById('c-fac-dist'), {
+  type: 'bar',
+  data: {
+    labels: facData.dist_labels,
+    datasets: [{ data: facData.dist_n, backgroundColor: facData.dist_labels.map(facColor), borderWidth:0, borderRadius:4 }]
+  },
+  options: {
+    ...baseOpts,
+    layout: { padding: { top: 18 } },
+    plugins: {
+      legend: { display:false },
+      tooltip: { callbacks: { label: ctx => ` ${ctx.raw} ítems` } },
+      datalabels: {
+        display: true,
+        anchor: 'end', align: 'end',
+        color: '#185fa5', font: { size: 11, weight: '600' },
+      },
+    },
+    scales: {
+      x: { ticks:{color:textColor, font:{size:11}}, grid:{color:gridColor} },
+      y: { ticks:{color:textColor, font:{size:11}}, grid:{color:gridColor} }
+    }
+  }
+});
+
+// P3 — Intervenciones por facultad (torta, todas las diagnosticadas)
+const facPieTotal = facData.realizadas_n.reduce((a,b) => a+b, 0);
+new Chart(document.getElementById('c-fac-interv'), {
+  type: 'doughnut',
+  data: {
+    labels: facData.realizadas_labels,
+    datasets: [{ data: facData.realizadas_n, backgroundColor: facData.realizadas_labels.map(facColor), borderWidth:2, borderColor:'#fff' }]
+  },
+  options: {
+    responsive:true, maintainAspectRatio:false,
+    plugins: {
+      legend: { display:true, position:'right', labels:{ font:{size:11}, color:textColor, boxWidth:12, padding:8 } },
+      tooltip: { callbacks:{ label: ctx => ` ${ctx.label}: ${ctx.raw} (${(ctx.raw/facPieTotal*100).toFixed(1)}%)` } },
+      datalabels: {
+        display: true,
+        color: '#fff', font: { size: 12, weight: '700' },
+        formatter: v => (v/facPieTotal*100).toFixed(0) + '%',
+      },
+    }
+  }
+});
+
+// P3 — Costo por facultad (barras)
+new Chart(document.getElementById('c-fac-costo'), {
+  type: 'bar',
+  data: {
+    labels: facData.labels,
+    datasets: [{ data: facData.costos, backgroundColor: facData.labels.map(facColor), borderWidth:0, borderRadius:4 }]
+  },
+  options: {
+    ...baseOpts,
+    indexAxis: 'y',
+    layout: { padding: { right: 46 } },
+    plugins: {
+      legend:{display:false},
+      tooltip:{ callbacks:{ label: ctx => fmtCOP(ctx.raw) } },
+      datalabels: {
+        display: true,
+        anchor: 'end', align: 'end',
+        color: '#185fa5', font: { size: 11, weight: '600' },
+        formatter: v => '$'+Math.round(v/1000)+'K',
+      },
+    },
+    scales: {
+      x: { ticks:{color:textColor, font:{size:11}, callback: v => '$'+Math.round(v/1000)+'K'}, grid:{color:gridColor} },
+      y: { ticks:{color:textColor, font:{size:11}}, grid:{color:gridColor} }
+    }
+  }
+});
+
+// P3 — Acumulado por facultad
+let acumChart = null;
+function buildAcum(fac){
+  const d = impData.acumulados[fac];
+  if(acumChart) acumChart.destroy();
+  acumChart = new Chart(document.getElementById('c-acum'), {
+    type: 'line',
+    data: {
+      labels: d.fechas,
+      datasets: [{
+        label: fac, data: d.acum, borderColor: '#378ADD', backgroundColor: 'rgba(55,138,221,0.1)',
+        fill: true, tension: 0.3, pointRadius: 4, pointBackgroundColor: '#378ADD', borderWidth: 2,
+      }]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins: { legend:{display:false}, tooltip:{ callbacks:{ label: ctx => fmtCOP(ctx.raw) } } },
+      scales: {
+        x: { ticks:{color:textColor, font:{size:11}, maxRotation:30}, grid:{color:gridColor} },
+        y: { ticks:{color:textColor, font:{size:11}, callback: v => '$'+Math.round(v/1000)+'K'}, grid:{color:gridColor} }
+      }
+    }
+  });
+}
+function updateAcum(){ buildAcum(document.getElementById('fac-sel').value); }
+if(impData.facultades.length) buildAcum(impData.facultades[0]);
+
+// P4 — Interno vs Externo (barras agrupadas)
+if(ieData.filas.length){
+  new Chart(document.getElementById('c-ie-bar'), {
+    type: 'bar',
+    data: {
+      labels: ieData.filas.map(f => f.familia),
+      datasets: [
+        { label: 'Interno (prom.)', data: ieData.filas.map(f => f.costo_interno), backgroundColor: '#1D9E75', borderRadius:4 },
+        { label: 'Referencia externa', data: ieData.filas.map(f => f.costo_externo), backgroundColor: '#E24B4A', borderRadius:4 },
+      ]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive:true, maintainAspectRatio:false,
+      plugins: {
+        legend: { display:true, position:'top', labels:{ font:{size:12}, color:textColor, boxWidth:12, padding:10 } },
+        tooltip: { callbacks:{ label: ctx => ` ${ctx.dataset.label}: ${fmtCOP(ctx.raw)}` } }
+      },
+      scales: {
+        x: { ticks:{color:textColor, font:{size:11}, callback: v => '$'+Math.round(v/1000)+'K'}, grid:{color:gridColor} },
+        y: { ticks:{color:textColor, font:{size:12}}, grid:{display:false} }
+      }
+    }
+  });
+}
+</script>
+
+</body>
+</html>

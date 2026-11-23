@@ -1,0 +1,72 @@
+"""Carga y limpieza de la hoja "Solicitudes 2026" del Excel de GESPRO."""
+
+import pandas as pd
+
+# ─── FORMATO DE FECHAS EN ESPAÑOL (strftime %b depende del locale del sistema) ──
+
+MESES_ES = ("ene", "feb", "mar", "abr", "may", "jun",
+            "jul", "ago", "sep", "oct", "nov", "dic")
+
+def fmt_mes_es(f) -> str:
+    if pd.isna(f):
+        return "?"
+    return f"{MESES_ES[f.month - 1]} {f.year}"
+
+# ─── CARGA Y LIMPIEZA ────────────────────────────────────────────────────────
+
+# Columnas que identifican una solicitud: la hoja trae al final filas
+# pre-numeradas (solo "Orden de trabajo") que no son solicitudes reales.
+COLS_IDENTIFICACION = ["Número de solicitud", "Laboratorio", "Facultad", "Placa", "Familia/Tipo", "Equipo"]
+
+# Valores de "¿Se le realizo el informe?" que significan informe hecho
+INFORME_HECHO = {"REALIZADA", "REALIZADO", "SI", "SÍ"}
+
+def unificar_variantes(serie: pd.Series, vacio: str) -> pd.Series:
+    """Agrupa textos que solo difieren en mayúsculas o espacios ("Equipos de
+    Calentamiento" = "Equipos de calentamiento ") bajo la escritura más frecuente."""
+    s = serie.str.strip().str.replace(r"\s+", " ", regex=True)
+    s = s.mask(s.eq(""))
+    clave = s.str.casefold()
+    canonica = s.groupby(clave).agg(lambda g: g.value_counts().idxmax())
+    return clave.map(canonica).fillna(vacio)
+
+def cargar_datos(ruta: str) -> pd.DataFrame:
+    df = pd.read_excel(ruta, sheet_name="Solicitudes 2026")
+    df = df[df[COLS_IDENTIFICACION].notna().any(axis=1)].copy()
+
+    # Normalizar costos y tiempos (nombres de columna tal como están en la hoja real)
+    for col in ["Costo diagnostico", "Costo mantenimiento M.O", "Insumos por hora", "Repuesto",
+                "Costo Total Mantenimiento", "Tiempo diagnostico", "Tiempo mantenimiento", "Personal"]:
+        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
+
+    # Fechas
+    df["fecha_eval"]  = pd.to_datetime(df["Fecha de Evaluación de la solicitud"], errors="coerce")
+    df["fecha_diag"]  = pd.to_datetime(df["Fecha de diagnóstico"], errors="coerce")
+    df["fecha_fin"]   = pd.to_datetime(df["Fecha de fin de mantenimiento"], errors="coerce")
+    df["fecha_cierre"]= pd.to_datetime(df["Fecha de finalización de solicitud"], errors="coerce")
+
+    # Fecha de referencia: muchas órdenes (incluso finalizadas) no tienen fecha de
+    # fin diligenciada; sin este fallback quedarían fuera del histórico y acumulados.
+    df["fecha_ref"] = (df["fecha_fin"]
+                       .fillna(df["fecha_cierre"])
+                       .fillna(df["fecha_diag"]))
+
+    # Año/mes para histórico
+    df["anio_mes"] = df["fecha_ref"].dt.to_period("M").astype(str)
+    df["anio"]     = df["fecha_ref"].dt.year
+
+    # Normalizar texto
+    # Las notas entre paréntesis ("Correctivo (se pauso)") no son parte del tipo,
+    # y la obsolescencia (escrita de varias formas) es lo que el reporte llama "Baja".
+    tipo = (df["Tipo de Mantenimiento"]
+            .str.replace(r"\(.*?\)", "", regex=True)
+            .str.strip().str.capitalize()
+            .str.replace(r"^Obsol\w*$", "Baja", regex=True))
+    df["Tipo_norm"]    = tipo.mask(tipo.eq("")).fillna("Sin clasificar")
+    df["Familia_norm"] = unificar_variantes(df["Familia/Tipo"], "Sin clasificar")
+    df["Facultad_norm"]= unificar_variantes(df["Facultad"], "Sin facultad")
+    df["Estado_norm"]  = (df["Estado de Orden"].str.strip().str.capitalize()
+                          .replace({"Finalizado": "Finalizada"}))
+    df["informe_ok"]   = df["¿Se le realizo el informe?"].str.strip().str.upper().isin(INFORME_HECHO)
+
+    return df
