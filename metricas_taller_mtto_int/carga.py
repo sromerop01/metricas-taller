@@ -30,8 +30,21 @@ def unificar_variantes(serie: pd.Series, vacio: str) -> pd.Series:
     canonica = s.groupby(clave).agg(lambda g: g.value_counts().idxmax())
     return clave.map(canonica).fillna(vacio)
 
+# Encabezados de la versión nueva de la hoja (nov 2026) → nombre que usa el código.
+# Con el formato anterior no hay nada que renombrar y el mapeo no tiene efecto.
+RENOMBRAR_COLUMNAS = {
+    "Laboratorios": "Laboratorio",
+    "Fecha de Evaluación de la solicitud (aaaa/mm/dd)": "Fecha de Evaluación de la solicitud",
+    "Fecha de diagnóstico (aaaa/mm/dd)": "Fecha de diagnóstico",
+    "Fecha de fin de mantenimiento (aaaa/mm/dd)": "Fecha de fin de mantenimiento",
+    "Fecha de finalización de solicitud (aaaa/mm/dd)": "Fecha de finalización de solicitud",
+    "Estado de Orden de trabajo": "Estado de Orden",
+    "Estado del informe": "¿Se le realizo el informe?",
+}
+
 def cargar_datos(ruta: str) -> pd.DataFrame:
     df = pd.read_excel(ruta, sheet_name="Solicitudes 2026")
+    df = df.rename(columns=lambda c: RENOMBRAR_COLUMNAS.get(str(c).strip(), c))
     df = df[df[COLS_IDENTIFICACION].notna().any(axis=1)].copy()
 
     # Normalizar costos y tiempos (nombres de columna tal como están en la hoja real)
