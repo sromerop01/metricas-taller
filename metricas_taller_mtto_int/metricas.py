@@ -15,12 +15,33 @@ from metricas_taller_mtto_int.config import (
 )
 
 
+def _meses_entre(inicio: pd.Timestamp, fin: pd.Timestamp) -> float:
+    """Meses (fraccionarios) entre dos fechas, ambas inclusive: cada mes
+    calendario cuenta por la fracción de sus días que cae en el rango
+    (1 al 31 de enero = 1 mes; 21 al 31 de agosto = 11/31 de mes)."""
+    if pd.isna(inicio) or pd.isna(fin) or fin < inicio:
+        return 0.0
+    meses = 0.0
+    for mes in pd.period_range(inicio, fin, freq="M"):
+        desde = max(inicio, mes.start_time.normalize())
+        hasta = min(fin, mes.end_time.normalize())
+        meses += ((hasta - desde).days + 1) / mes.days_in_month
+    return meses
+
+
+def _personas_activas(fecha: pd.Timestamp) -> int:
+    """Personas de PERSONAL_ACTUAL vinculadas al taller en esa fecha."""
+    return sum(pd.Timestamp(p["inicio"]) <= fecha <= pd.Timestamp(p["fin"])
+               for p in PERSONAL_ACTUAL)
+
+
 def costo_cargado_taller(df: pd.DataFrame) -> dict:
     """Costo "totalmente cargado" por mantenimiento del año en curso, calculado
     en tiempo real con lo efectivamente gastado y trabajado a la fecha:
 
-    - Personal: costo mensual de cada persona por los meses que ha trabajado
-      (según PERSONAL_ACTUAL en config), sin proyectar meses futuros.
+    - Personal: costo mensual de cada persona por los días que ha trabajado
+      entre su fecha de inicio y la fecha de corte de los datos (según
+      PERSONAL_ACTUAL en config), sin proyectar días futuros.
     - Otros costos (área, insumos, EPP): prorrateados por la fracción del año
       transcurrida, más el % de indirectos.
     - Denominador: intervenciones diagnosticadas a la fecha de los datos.
@@ -37,17 +58,20 @@ def costo_cargado_taller(df: pd.DataFrame) -> dict:
     if not n_diag or pd.isna(fecha_max):
         return {"real": round(ref_2025, 0), "ref_2025": round(ref_2025, 0),
                 "costo_acumulado": 0, "n_diagnosticadas": 0, "delta_2025_pct": 0.0,
-                "personas": len(PERSONAL_ACTUAL)}
+                "personas": _personas_activas(pd.Timestamp.today().normalize())}
 
-    # Meses transcurridos del año según los datos (el mes en curso cuenta
+    # Meses transcurridos del año de los datos (el mes en curso cuenta
     # proporcional al día), p.ej. 8 de julio → 6.26 meses.
-    meses_transcurridos = (fecha_max.month - 1) + fecha_max.day / fecha_max.days_in_month
+    inicio_anio = pd.Timestamp(fecha_max.year, 1, 1)
+    meses_transcurridos = _meses_entre(inicio_anio, fecha_max)
 
+    # Cada persona cuenta desde su ingreso (o el 1 de enero) hasta su salida
+    # (o la fecha de corte de los datos, lo que ocurra primero).
     costo_personal = 0.0
     for p in PERSONAL_ACTUAL:
-        meses_contratada = p["mes_fin"] - p["mes_inicio"] + 1
-        meses_efectivos = min(max(meses_transcurridos - (p["mes_inicio"] - 1), 0), meses_contratada)
-        costo_personal += p["costo_mensual"] * meses_efectivos
+        desde = max(pd.Timestamp(p["inicio"]), inicio_anio)
+        hasta = min(pd.Timestamp(p["fin"]), fecha_max)
+        costo_personal += p["costo_mensual"] * _meses_entre(desde, hasta)
 
     otros = OTROS_COSTOS_ANUAL * (meses_transcurridos / 12)
     costo_acumulado = (costo_personal + otros) * (1 + PCT_INDIRECTOS)
@@ -59,7 +83,8 @@ def costo_cargado_taller(df: pd.DataFrame) -> dict:
         "costo_acumulado": round(costo_acumulado, 0),
         "n_diagnosticadas": n_diag,
         "delta_2025_pct": round((real - ref_2025) / ref_2025 * 100, 1),
-        "personas": len(PERSONAL_ACTUAL),
+        # Personas vinculadas a la fecha de corte (no el total que pasó en el año)
+        "personas": _personas_activas(fecha_max),
     }
 
 
@@ -82,7 +107,16 @@ def metricas_ejecutivas(df: pd.DataFrame) -> dict:
     costo_total = interv["Costo Total Mantenimiento"].sum()
     costo_marginal_prom = costo_total / n_total if n_total else 0
 
+    # Costo cargado dinámico: se compara contra el costo real acumulado
+    # del taller este año y contra el modelo 2025 (que queda de referencia).
+    cargado = costo_cargado_taller(df)
+
+    # El ahorro se calcula de dos formas: contra el costo marginal de cada
+    # orden (lo registrado en GESPRO) y contra el costo cargado del taller
+    # (todo lo gastado en el año / intervenciones), que es lo que de verdad
+    # se dejaría de pagar si se tercerizara.
     ahorro_total = 0.0
+    ahorro_cargado = 0.0
     n_con_benchmark = 0
     # Las "Bajas" se excluyen: dar de baja un equipo no se contrataría a la
     # tarifa externa de mantenimiento, así que no generan ahorro comparable.
@@ -91,6 +125,7 @@ def metricas_ejecutivas(df: pd.DataFrame) -> dict:
         sub = interv_bench[interv_bench["Familia_norm"] == familia]
         if len(sub):
             ahorro_total += (ref_externo - sub["Costo Total Mantenimiento"]).sum()
+            ahorro_cargado += (ref_externo - cargado["real"]) * len(sub)
             n_con_benchmark += len(sub)
 
     prev = interv[interv["Tipo_norm"] == "Preventivo"]["Costo Total Mantenimiento"]
@@ -100,14 +135,11 @@ def metricas_ejecutivas(df: pd.DataFrame) -> dict:
     # % que el correctivo cuesta de más frente al preventivo (base = preventivo).
     delta_prom_pct = ((prom_corr - prom_prev) / prom_prev * 100) if prom_prev else 0
 
-    # Costo cargado dinámico: se compara contra el costo real acumulado
-    # del taller este año y contra el modelo 2025 (que queda de referencia).
-    cargado = costo_cargado_taller(df)
-
     return {
         "costo_total": round(costo_total, 0),
         "n_total": n_total,
         "ahorro_internalizacion": round(ahorro_total, 0),
+        "ahorro_cargado": round(ahorro_cargado, 0),
         "n_con_benchmark": n_con_benchmark,
         "prom_preventivo": round(prom_prev, 0),
         "prom_correctivo": round(prom_corr, 0),
@@ -125,6 +157,9 @@ def datos_interno_externo(df: pd.DataFrame) -> dict:
     # Sin "Bajas": la comparación contra tarifa externa solo aplica a
     # mantenimientos que de verdad se tercerizarían.
     interv = df[(df["Costo Total Mantenimiento"] > 0) & (df["Tipo_norm"] != "Baja")]
+    # Promedio de todo el taller (no hay forma de repartir los gastos fijos
+    # por familia), así que es el mismo valor en todas las filas.
+    costo_cargado = costo_cargado_taller(df)["real"]
     filas = []
     for familia, ref_externo in BENCHMARKS_EXTERNOS.items():
         sub = interv[interv["Familia_norm"] == familia]
@@ -141,6 +176,8 @@ def datos_interno_externo(df: pd.DataFrame) -> dict:
             "ahorro_unit": round(float(ahorro_unit), 0),
             "ahorro_pct": round(float(ahorro_unit) / ref_externo * 100, 1) if ref_externo else 0,
             "ahorro_total": round(float(ahorro_unit) * n, 0),
+            "costo_cargado": costo_cargado,
+            "ahorro_total_cargado": round((ref_externo - costo_cargado) * n, 0),
         })
     familias_todas = sorted(interv["Familia_norm"].unique().tolist())
     familias_pendientes = [f for f in familias_todas if f not in BENCHMARKS_EXTERNOS]

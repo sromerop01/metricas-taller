@@ -27,7 +27,7 @@ from metricas_taller_mtto_int.metricas import (
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "template"
 
 def fmt_cop(n):
-    return f"${n:,.0f}"
+    return f"{'-' if n < 0 else ''}${abs(n):,.0f}"
 
 def render(plantilla: str, valores: dict) -> str:
     """Reemplaza cada token {{CLAVE}} de la plantilla por su valor."""
@@ -94,10 +94,21 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
           <td style="text-align:right">${r['costo_externo']:,.0f}</td>
           <td style="text-align:right">${r['ahorro_unit']:,.0f}</td>
           <td style="text-align:right"><span class="badge badge-green">{r['ahorro_pct']:.0f}%</span></td>
-          <td style="text-align:right"><strong>${r['ahorro_total']:,.0f}</strong></td>
+          <td style="text-align:right"><strong>{fmt_cop(r['ahorro_total'])}</strong></td>
+          <td style="text-align:right">{fmt_cop(r['costo_cargado'])}</td>
+          <td style="text-align:right"><strong>{fmt_cop(r['ahorro_total_cargado'])}</strong></td>
         </tr>""" for r in ie["filas"])
 
     chips_pendientes = ''.join(f'<span class="pendiente-chip">{E(fp)}</span>' for fp in ie["pendientes"])
+
+    # A qué intervenciones aplica el ahorro (solo familias con referencia externa)
+    if ie["filas"]:
+        familias_ie = [r["familia"] for r in ie["filas"]]
+        nombres_ie = (familias_ie[0] if len(familias_ie) == 1
+                      else ", ".join(familias_ie[:-1]) + " y " + familias_ie[-1])
+        ahorro_alcance = f"{ejec['n_con_benchmark']} interv. de {E(nombres_ie)}"
+    else:
+        ahorro_alcance = "aún no hay referencias externas"
 
     # Tablas de "Intervenciones y datos pendientes": comparten el mismo juego de
     # columnas, pero cada tabla omite las que no tienen ningún dato en sus filas
@@ -147,6 +158,10 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
         "N_TOTAL": ejec["n_total"],
         "COSTO_TOTAL": fmt_cop(ejec["costo_total"]),
         "AHORRO": fmt_cop(ejec["ahorro_internalizacion"]),
+        "AHORRO_CARGADO": fmt_cop(ejec["ahorro_cargado"]),
+        # Verde solo si internalizar también ahorra con el costo cargado
+        "AHORRO_CLASE": "metric-success" if ejec["ahorro_cargado"] >= 0 else "metric-warning",
+        "AHORRO_ALCANCE": ahorro_alcance,
         "DELTA_PROM": f"{signo_prom}{abs(ejec['delta_prom_pct']):.0f}%",
         "PROM_CORR": fmt_cop(ejec["prom_correctivo"]),
         "PROM_PREV": fmt_cop(ejec["prom_preventivo"]),
@@ -179,7 +194,7 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
             'para ninguna familia. Agrega referencias en BENCHMARKS_EXTERNOS para que esta página se llene.</div>',
         "IE_OCULTAR": "" if ie["filas"] else ' style="display:none"',
         "PEND_OCULTAR": "" if ie["pendientes"] else ' style="display:none"',
-        "H_IE_BAR": max(220, len(ie["filas"]) * 70),
+        "H_IE_BAR": max(220, len(ie["filas"]) * 95),
         "FILAS_IE": filas_ie,
         "CHIPS_PENDIENTES": chips_pendientes,
 

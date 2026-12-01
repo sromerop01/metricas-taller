@@ -36,10 +36,11 @@
       <div class="metric-value">{{COSTO_TOTAL}}</div>
       <div class="metric-sub">{{N_TOTAL}} intervenciones · {{PERIODO}}</div>
     </div>
-    <div class="metric metric-success">
+    <div class="metric {{AHORRO_CLASE}}">
       <div class="metric-label">Ahorro por internalizar</div>
-      <div class="metric-value">{{AHORRO}}</div>
-      <div class="metric-sub">vs. tercerizar · de momento solo comparado con Instrumentos Ópticos</div>
+      <div class="metric-value metric-value-2">{{AHORRO}} <span class="metric-tag">con costo marginal</span></div>
+      <div class="metric-value metric-value-2">{{AHORRO_CARGADO}} <span class="metric-tag">con costo cargado</span></div>
+      <div class="metric-sub">vs. tercerizar · {{AHORRO_ALCANCE}}</div>
     </div>
     <div class="metric">
       <div class="metric-label">Correctivo vs preventivo</div>
@@ -49,7 +50,7 @@
     <div class="metric metric-warning">
       <div class="metric-label">Marginal vs. taller cargado</div>
       <div class="metric-value">{{COSTO_MARGINAL}} / {{COSTO_CARGADO}}</div>
-      <div class="metric-sub">taller 2026 a la fecha: {{COSTO_ACUM_TALLER}} ({{PERSONAS_TALLER}} personas) · 2025: {{COSTO_CARGADO_2025}} ({{DELTA_CARGADO_2025}} vs 2025)</div>
+      <div class="metric-sub">taller 2026 a la fecha: {{COSTO_ACUM_TALLER}} ({{PERSONAS_TALLER}} personas al corte) · 2025: {{COSTO_CARGADO_2025}} ({{DELTA_CARGADO_2025}} vs 2025)</div>
     </div>
   </div>
 
@@ -211,17 +212,26 @@
           <tr>
             <th>Familia</th>
             <th style="text-align:right">Interv.</th>
-            <th style="text-align:right">Costo interno prom.</th>
+            <th style="text-align:right">Costo marginal prom.</th>
             <th style="text-align:right">Ref. externa</th>
             <th style="text-align:right">Ahorro / interv.</th>
             <th style="text-align:right">Ahorro %</th>
-            <th style="text-align:right">Ahorro acumulado</th>
+            <th style="text-align:right">Ahorro acum. marginal</th>
+            <th style="text-align:right">Costo cargado prom.</th>
+            <th style="text-align:right">Ahorro acum. cargado</th>
           </tr>
         </thead>
         <tbody>
           {{FILAS_IE}}
         </tbody>
       </table>
+      <div style="font-size:12px;color:#888780;margin-top:14px">
+        <strong>Costo marginal:</strong> lo registrado en cada orden de GESPRO (diagnóstico, mano de obra,
+        insumos y repuestos). <strong>Costo cargado:</strong> todo lo gastado por el taller en el año hasta
+        la fecha de corte (personal, área, insumos, EPP e indirectos) dividido entre las intervenciones
+        diagnosticadas; es un promedio de todo el taller, igual para todas las familias.
+        "Ahorro / interv." y "Ahorro %" usan el costo marginal.
+      </div>
     </div>
   </div>
 
@@ -640,7 +650,8 @@ if(ieData.filas.length){
     data: {
       labels: ieData.filas.map(f => f.familia),
       datasets: [
-        { label: 'Interno (prom.)', data: ieData.filas.map(f => f.costo_interno), backgroundColor: '#1D9E75', borderRadius:4 },
+        { label: 'Interno marginal (prom.)', data: ieData.filas.map(f => f.costo_interno), backgroundColor: '#1D9E75', borderRadius:4 },
+        { label: 'Interno cargado (prom. del taller)', data: ieData.filas.map(f => f.costo_cargado), backgroundColor: '#EF9F27', borderRadius:4 },
         { label: 'Referencia externa', data: ieData.filas.map(f => f.costo_externo), backgroundColor: '#E24B4A', borderRadius:4 },
       ]
     },

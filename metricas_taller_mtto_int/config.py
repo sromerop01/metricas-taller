@@ -21,17 +21,27 @@ MODELO_2025 = {
 
 # ─── MODELO DEL AÑO EN CURSO (se calcula en tiempo real) ────────────────────
 # El costo cargado 2026 NO es una constante: metricas.py acumula el costo del
-# personal por los meses realmente trabajados + los otros costos prorrateados,
+# personal por los días realmente trabajados + los otros costos prorrateados,
 # y lo divide entre las intervenciones diagnosticadas a la fecha de los datos.
 
-# Personal del taller: costo mensual y período trabajado (mes 1 = enero).
-# Si alguien continúa el resto del año, basta con extender su "mes_fin";
-# si entra una persona nueva, se agrega una línea a la lista.
+# Personal del taller: costo mensual y período de vinculación, con fechas
+# "aaaa-mm-dd" y ambas inclusive. Solo se cuenta lo trabajado hasta la fecha
+# de corte de los datos, así que "fin" puede ser la fecha de terminación del
+# contrato aunque aún no haya llegado. Si alguien se queda más tiempo, basta
+# con cambiar su "fin"; si entra una persona nueva, se agrega una línea.
 PERSONAL_ACTUAL = [
-    {"rol": "Persona 1", "costo_mensual": 1_750_000, "mes_inicio": 1, "mes_fin": 6},
-    {"rol": "Persona 2", "costo_mensual": 1_750_000, "mes_inicio": 1, "mes_fin": 6},
-    {"rol": "Persona 3", "costo_mensual": 1_750_000, "mes_inicio": 1, "mes_fin": 6},
-    {"rol": "Persona 4", "costo_mensual": 1_750_000, "mes_inicio": 1, "mes_fin": 6},
+    # Equipo inicial: 5 personas desde febrero; 2 salieron al terminar julio
+    {"rol": "Persona 1", "costo_mensual": 1_750_000, "inicio": "2026-02-01", "fin": "2026-12-15"},
+    {"rol": "Persona 2", "costo_mensual": 1_750_000, "inicio": "2026-02-01", "fin": "2026-12-15"},
+    {"rol": "Persona 3", "costo_mensual": 1_750_000, "inicio": "2026-02-01", "fin": "2026-12-15"},
+    {"rol": "Persona 4", "costo_mensual": 1_750_000, "inicio": "2026-02-01", "fin": "2026-07-31"},
+    {"rol": "Persona 5", "costo_mensual": 1_750_000, "inicio": "2026-02-01", "fin": "2026-07-31"},
+    # Ingresos de agosto (la fecha de la tercera persona se asumió igual a
+    # la de las otras dos: 21 de agosto) y de septiembre
+    {"rol": "Persona 6", "costo_mensual": 1_750_000, "inicio": "2026-08-21", "fin": "2026-12-15"},
+    {"rol": "Persona 7", "costo_mensual": 1_750_000, "inicio": "2026-08-21", "fin": "2026-12-15"},
+    {"rol": "Persona 8", "costo_mensual": 1_750_000, "inicio": "2026-08-21", "fin": "2026-12-15"},
+    {"rol": "Persona 9", "costo_mensual": 1_750_000, "inicio": "2026-09-10", "fin": "2026-12-15"},
 ]
 
 # Otros costos anuales del taller (área $241.667 + insumos $9.000.000 + EPP
