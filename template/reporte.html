@@ -22,7 +22,8 @@
   <button onclick="showPage(1,this)">🔩 Por Familia</button>
   <button onclick="showPage(2,this)">🏛 Por Facultad</button>
   <button onclick="showPage(3,this)">⚖️ Interno vs Externo</button>
-  <button onclick="showPage(4,this)">📋 Intervenciones y datos pendientes</button>
+  <button onclick="showPage(4,this)">📈 Viabilidad</button>
+  <button onclick="showPage(5,this)">📋 Intervenciones y datos pendientes</button>
 </nav>
 
 <!-- ══════════════════════ PÁGINA 1: RESUMEN EJECUTIVO ══════════════════════ -->
@@ -243,8 +244,89 @@
   </div>
 </div>
 
-<!-- ══════════════ PÁGINA 5: INTERVENCIONES Y DATOS PENDIENTES ══════════════ -->
+<!-- ══════════════════════ PÁGINA 5: VIABILIDAD ══════════════════════ -->
 <div class="page" id="p4">
+  <p class="section-title">Viabilidad del taller</p>
+
+  <div class="card" style="font-size:13px;color:#5f5e5a;margin-bottom:22px">
+    El <strong style="color:#1a1a18">índice de viabilidad</strong> compara lo que habrían costado afuera los
+    servicios del taller con lo que el taller gastó en el mismo período (personal, área, insumos, EPP e
+    indirectos). <strong style="color:#1a1a18">Mayor que 1:</strong> el taller produjo más de lo que costó.
+    <strong style="color:#1a1a18">Menor que 1:</strong> con ese volumen, tercerizar habría salido más barato.
+  </div>
+
+  <div class="metric-grid">
+    <div class="metric {{VIAB_CLASE}}">
+      <div class="metric-label">Índice del año</div>
+      <div class="metric-value">{{VIAB_INDICE}}</div>
+      <div class="metric-sub">{{VIAB_VALOR}} de valor a precio externo / {{VIAB_GASTO}} de gasto</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Meses en que el taller se pagó solo</div>
+      <div class="metric-value">{{VIAB_N_MESES_OK}} de {{VIAB_N_MESES}}</div>
+      <div class="metric-sub">{{VIAB_MESES_OK}}</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Servicios al mes para cubrir el costo</div>
+      <div class="metric-value">{{VIAB_EQUILIBRIO}}</div>
+      <div class="metric-sub">con {{VIAB_PERSONAS}} personas ({{VIAB_EQ_PERSONA}} por persona) · un mes cuesta {{VIAB_COSTO_MES}}</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Servicios al mes en promedio</div>
+      <div class="metric-value">{{VIAB_PROM_MES}}</div>
+      <div class="metric-sub">en los {{VIAB_N_MESES}} meses con personal</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:22px">
+    <div class="card-title">Índice de viabilidad por mes</div>
+    <div style="font-size:11px;color:#888780;margin:-6px 0 10px">
+      Por encima de la línea punteada (1), el taller produjo ese mes más de lo que costó.
+    </div>
+    <div class="chart-wrap" style="height:260px">
+      <canvas id="c-viab" role="img" aria-label="Índice de viabilidad por mes"></canvas>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:22px">
+    <div class="card-title">Detalle por mes</div>
+    <table>
+      <thead>
+        <tr>
+          <th>Mes</th>
+          <th style="text-align:right">Personas</th>
+          <th style="text-align:right">Servicios</th>
+          <th style="text-align:right">Terminados</th>
+          <th style="text-align:right">Gasto</th>
+          <th style="text-align:right">Valor a precio externo</th>
+          <th style="text-align:right">Índice</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{FILAS_VIAB}}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card" style="font-size:12px;color:#5f5e5a">
+    <div class="card-title">Cómo se calcula</div>
+    <ul style="padding-left:18px">
+      <li><strong>Servicios:</strong> los {{VIAB_SERVICIOS}} equipos atendidos sin contar las {{VIAB_BAJAS}} bajas,
+        cada uno en el mes de su fecha de fin (o de diagnóstico, si no tiene fecha de fin). {{VIAB_SIN_TERMINAR}} están
+        diagnosticados y les falta el mantenimiento; se cuentan porque se van a terminar.</li>
+      <li><strong>Gasto:</strong> el mismo cálculo del costo cargado, mes por mes: personal por los días trabajados,
+        área, insumos y EPP prorrateados, más el 5% de indirectos.</li>
+      <li><strong>Precios externos:</strong> {{VIAB_PRECIOS}}. Las demás familias ({{VIAB_FAM_GENERAL}}) se valoran a
+        {{VIAB_PRECIO_GENERAL}}, la cotización de equipos generales de GESPRO, que es el dato más incierto del índice:
+        si valieran {{VIAB_PRECIO_BAJO}}, el índice del año sería {{VIAB_INDICE_BAJO}}.</li>
+      <li><strong>Punto de equilibrio:</strong> lo que cuesta un mes con el personal vinculado al corte, dividido entre
+        el valor promedio de un servicio a precio externo ({{VIAB_VALOR_PROM}}).</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ══════════════ PÁGINA 6: INTERVENCIONES Y DATOS PENDIENTES ══════════════ -->
+<div class="page" id="p5">
   <p class="section-title">Intervenciones y datos pendientes</p>
 
   <div class="card" style="font-size:13px;color:#5f5e5a;margin-bottom:22px">
@@ -362,6 +444,7 @@ const famData  = {{JSON_FAM}};
 const impData  = {{JSON_IMP}};
 const ejecData = {{JSON_EJEC}};
 const ieData   = {{JSON_IE}};
+const viabMeses = {{JSON_VIAB}};
 
 function fmtCOP(n){ return '$' + Math.round(n).toLocaleString('es-CO'); }
 
@@ -642,6 +725,47 @@ function buildAcum(fac){
 }
 function updateAcum(){ buildAcum(document.getElementById('fac-sel').value); }
 if(impData.facultades.length) buildAcum(impData.facultades[0]);
+
+// P5 — Viabilidad: índice por mes (verde si el mes se pagó solo) y la línea de equilibrio en 1
+if(viabMeses.length){
+  new Chart(document.getElementById('c-viab'), {
+    type: 'bar',
+    data: {
+      labels: viabMeses.map(m => m.mes + (m.parcial ? ` (al ${m.hasta})` : '')),
+      datasets: [
+        { type: 'line', label: 'Equilibrio', data: viabMeses.map(() => 1), order: 0,
+          borderColor: '#5f5e5a', borderDash: [6,4], borderWidth: 1.5, pointRadius: 0, pointHitRadius: 0 },
+        { label: 'Índice', data: viabMeses.map(m => m.indice), order: 1, borderRadius: 4, borderWidth: 0,
+          backgroundColor: viabMeses.map(m => m.indice >= 1 ? '#1D9E75' : '#EF9F27') },
+      ]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      layout: { padding: { top: 18 } },
+      plugins: {
+        legend: { display:false },
+        tooltip: {
+          filter: ctx => ctx.dataset.type !== 'line',
+          callbacks: { label: ctx => {
+            const m = viabMeses[ctx.dataIndex];
+            return [` Índice: ${m.indice.toFixed(2)}`, ` Valor: ${fmtCOP(m.valor)}`, ` Gasto: ${fmtCOP(m.gasto)}`,
+                    ` ${m.servicios} servicios · ${m.personas} personas`];
+          } }
+        },
+        datalabels: {
+          display: ctx => ctx.dataset.type !== 'line',
+          anchor: 'end', align: 'end',
+          color: '#185fa5', font: { size: 11, weight: '600' },
+          formatter: v => v.toFixed(2),
+        },
+      },
+      scales: {
+        x: { ticks:{color:textColor, font:{size:11}, maxRotation:30}, grid:{color:gridColor} },
+        y: { beginAtZero:true, ticks:{color:textColor, font:{size:11}}, grid:{color:gridColor} }
+      }
+    }
+  });
+}
 
 // P4 — Interno vs Externo (barras agrupadas)
 if(ieData.filas.length){

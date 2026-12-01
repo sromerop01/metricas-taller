@@ -6,12 +6,13 @@ se incrusta en el HTML final para que el reporte siga siendo un solo archivo.
 """
 
 import json
+import math
 from html import escape
 from pathlib import Path
 
 import pandas as pd
 
-from metricas_taller_mtto_int.config import COLORES
+from metricas_taller_mtto_int.config import BENCHMARKS_EXTERNOS, COLORES, PRECIO_EXTERNO_GENERAL
 from metricas_taller_mtto_int.metricas import (
     datos_alcance,
     datos_calidad,
@@ -19,6 +20,7 @@ from metricas_taller_mtto_int.metricas import (
     datos_interno_externo,
     datos_por_facultad,
     datos_por_familia,
+    datos_viabilidad,
     metricas_ejecutivas,
     metricas_resumen,
     series_historico,
@@ -45,6 +47,7 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
     fac  = datos_por_facultad(df)
     fam  = datos_por_familia(df)
     imp  = datos_impacto_facultad(df)
+    viab = datos_viabilidad(df)
 
     # "</" escapado para que un texto con </script> no cierre el bloque de datos
     J = lambda x: json.dumps(x, ensure_ascii=False).replace("</", "<\\/")
@@ -109,6 +112,42 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
         ahorro_alcance = f"{ejec['n_con_benchmark']} interv. de {E(nombres_ie)}"
     else:
         ahorro_alcance = "aún no hay referencias externas"
+
+    # ── Viabilidad: tabla mensual con el índice en verde si el mes se pagó solo ──
+    def fmt_ind(x):
+        return "—" if x is None else f"{x:.2f}"
+
+    def badge_ind(x):
+        clase = "badge-green" if x is not None and x >= 1 else "badge-amber"
+        return f'<span class="badge {clase}">{fmt_ind(x)}</span>'
+
+    def fila_viab(mes, personas, servicios, terminados, gasto, valor, indice, negrita=False):
+        b = (lambda t: f"<strong>{t}</strong>") if negrita else (lambda t: t)
+        return f"""
+        <tr>
+          <td>{b(mes)}</td>
+          <td style="text-align:right">{personas}</td>
+          <td style="text-align:right">{b(servicios)}</td>
+          <td style="text-align:right">{terminados}</td>
+          <td style="text-align:right">{b(gasto)}</td>
+          <td style="text-align:right">{b(valor)}</td>
+          <td style="text-align:right">{indice}</td>
+        </tr>"""
+
+    filas_viab = ''.join(
+        fila_viab(m["mes"] + (f" (al {m['hasta']})" if m["parcial"] else ""), m["personas"],
+                  m["servicios"], m["terminados"], fmt_cop(m["gasto"]), fmt_cop(m["valor"]),
+                  badge_ind(m["indice"]))
+        for m in viab["meses"])
+    if viab.get("sin_fecha_n"):
+        filas_viab += fila_viab("Sin ninguna fecha", "—", viab["sin_fecha_n"], viab["sin_fecha_terminados"],
+                                "—", fmt_cop(viab["sin_fecha_valor"]), "—")
+    if viab["servicios"]:
+        filas_viab += fila_viab("Total del año", "—", viab["servicios"], viab["terminados"],
+                                fmt_cop(viab["gasto"]), fmt_cop(viab["valor"]), badge_ind(viab["indice"]),
+                                negrita=True)
+
+    precios_viab = " · ".join(f"{E(f)} {fmt_cop(p)}" for f, p in BENCHMARKS_EXTERNOS.items())
 
     # Tablas de "Intervenciones y datos pendientes": comparten el mismo juego de
     # columnas, pero cada tabla omite las que no tienen ningún dato en sus filas
@@ -201,6 +240,31 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
         "FILAS_IE": filas_ie,
         "CHIPS_PENDIENTES": chips_pendientes,
 
+        # Viabilidad
+        "VIAB_INDICE": fmt_ind(viab.get("indice")),
+        "VIAB_CLASE": "metric-success" if (viab.get("indice") or 0) >= 1 else "metric-warning",
+        "VIAB_VALOR": fmt_cop(viab.get("valor", 0)),
+        "VIAB_GASTO": fmt_cop(viab.get("gasto", 0)),
+        "VIAB_N_MESES_OK": len(viab.get("meses_viables", [])),
+        "VIAB_N_MESES": viab.get("n_meses_personal", 0),
+        "VIAB_MESES_OK": ", ".join(viab.get("meses_viables", [])) or "ninguno todavía",
+        # Hacia arriba: con 44,5 servicios de equilibrio hacen falta 45
+        "VIAB_EQUILIBRIO": math.ceil(viab["equilibrio_mes"]) if viab.get("equilibrio_mes") else "—",
+        "VIAB_EQ_PERSONA": f"{viab['equilibrio_persona']:.1f}" if viab.get("equilibrio_persona") else "—",
+        "VIAB_PERSONAS": viab.get("personas_corte", 0),
+        "VIAB_COSTO_MES": fmt_cop(viab.get("costo_mes", 0)),
+        "VIAB_PROM_MES": f"{viab.get('prom_mes', 0):.0f}",
+        "VIAB_SERVICIOS": viab["servicios"],
+        "VIAB_SIN_TERMINAR": viab["servicios"] - viab.get("terminados", 0),
+        "VIAB_BAJAS": viab.get("bajas", 0),
+        "VIAB_PRECIOS": precios_viab,
+        "VIAB_FAM_GENERAL": E(", ".join(viab.get("familias_general", []))),
+        "VIAB_PRECIO_GENERAL": fmt_cop(PRECIO_EXTERNO_GENERAL),
+        "VIAB_PRECIO_BAJO": fmt_cop(viab.get("precio_bajo", 0)),
+        "VIAB_INDICE_BAJO": fmt_ind(viab.get("indice_bajo")),
+        "VIAB_VALOR_PROM": fmt_cop(viab.get("valor_prom", 0)),
+        "FILAS_VIAB": filas_viab,
+
         # Datos pendientes
         "CAL_N_TOTAL": cal["n_total"],
         "CAL_N_ATENDIDOS": cal["n_atendidos"],
@@ -231,6 +295,7 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
         "JSON_IMP": J(imp),
         "JSON_EJEC": J(ejec),
         "JSON_IE": J(ie),
+        "JSON_VIAB": J(viab["meses"]),
     }
 
     base = (TEMPLATE_DIR / "reporte.html").read_text(encoding="utf-8")

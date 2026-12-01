@@ -8,7 +8,15 @@ consigan más datos (cotizaciones externas, actualización del modelo anual).
 # Agregar una entrada por familia cuando se consiga una cotización externa confiable.
 BENCHMARKS_EXTERNOS = {
     "Instrumentos Ópticos": 240000,
+    # Hoja "Equipos de calentamiento" de GESPRO
+    "Equipos de calentamiento": 150000,
 }
+
+# Precio externo con el que la página de Viabilidad valora los servicios de las
+# familias que no tienen cotización propia en BENCHMARKS_EXTERNOS. Es la
+# cotización de "Equipos generales" (hoja "Generales" de GESPRO) y el dato más
+# incierto del índice: reemplazarlo en cuanto haya cotizaciones por familia.
+PRECIO_EXTERNO_GENERAL = 559_128
 
 # ─── MODELO 2025 (histórico, solo para comparar) ────────────────────────────
 # Hoja "Mantenimiento taller 2025" de Costeo_Familia_equipos_MTTO_PREVENTIVO.xlsx:

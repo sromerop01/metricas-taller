@@ -12,6 +12,7 @@ from metricas_taller_mtto_int.config import (
     OTROS_COSTOS_ANUAL,
     PCT_INDIRECTOS,
     PERSONAL_ACTUAL,
+    PRECIO_EXTERNO_GENERAL,
 )
 
 
@@ -33,6 +34,24 @@ def _personas_activas(fecha: pd.Timestamp) -> int:
     """Personas de PERSONAL_ACTUAL vinculadas al taller en esa fecha."""
     return sum(pd.Timestamp(p["inicio"]) <= fecha <= pd.Timestamp(p["fin"])
                for p in PERSONAL_ACTUAL)
+
+
+def _gasto_periodo(desde: pd.Timestamp, hasta: pd.Timestamp) -> float:
+    """Gasto del taller entre dos fechas, ambas inclusive: cada persona por
+    los días que estuvo vinculada dentro del período, los otros costos
+    anuales prorrateados por la fracción del año y el % de indirectos."""
+    personal = sum(
+        p["costo_mensual"] * _meses_entre(max(pd.Timestamp(p["inicio"]), desde),
+                                          min(pd.Timestamp(p["fin"]), hasta))
+        for p in PERSONAL_ACTUAL)
+    otros = OTROS_COSTOS_ANUAL * _meses_entre(desde, hasta) / 12
+    return (personal + otros) * (1 + PCT_INDIRECTOS)
+
+
+def precio_externo(familia: str) -> float:
+    """Precio de referencia externo de una familia: su cotización si la tiene,
+    si no, la de equipos generales."""
+    return BENCHMARKS_EXTERNOS.get(familia, PRECIO_EXTERNO_GENERAL)
 
 
 def equipos_atendidos(df: pd.DataFrame) -> pd.Series:
@@ -74,21 +93,10 @@ def costo_cargado_taller(df: pd.DataFrame) -> dict:
                 "costo_acumulado": 0, "n_atendidos": 0, "delta_2025_pct": 0.0,
                 "personas": _personas_activas(pd.Timestamp.today().normalize())}
 
-    # Meses transcurridos del año de los datos (el mes en curso cuenta
-    # proporcional al día), p.ej. 8 de julio → 6.26 meses.
-    inicio_anio = pd.Timestamp(fecha_max.year, 1, 1)
-    meses_transcurridos = _meses_entre(inicio_anio, fecha_max)
-
-    # Cada persona cuenta desde su ingreso (o el 1 de enero) hasta su salida
-    # (o la fecha de corte de los datos, lo que ocurra primero).
-    costo_personal = 0.0
-    for p in PERSONAL_ACTUAL:
-        desde = max(pd.Timestamp(p["inicio"]), inicio_anio)
-        hasta = min(pd.Timestamp(p["fin"]), fecha_max)
-        costo_personal += p["costo_mensual"] * _meses_entre(desde, hasta)
-
-    otros = OTROS_COSTOS_ANUAL * (meses_transcurridos / 12)
-    costo_acumulado = (costo_personal + otros) * (1 + PCT_INDIRECTOS)
+    # Desde el 1 de enero del año de los datos hasta la fecha de corte: cada
+    # persona cuenta desde su ingreso hasta su salida (o el corte, lo que
+    # ocurra primero), y el mes en curso cuenta proporcional al día.
+    costo_acumulado = _gasto_periodo(pd.Timestamp(fecha_max.year, 1, 1), fecha_max)
     real = costo_acumulado / n_atendidos
 
     return {
@@ -196,6 +204,90 @@ def datos_interno_externo(df: pd.DataFrame) -> dict:
     familias_todas = sorted(interv["Familia_norm"].unique().tolist())
     familias_pendientes = [f for f in familias_todas if f not in BENCHMARKS_EXTERNOS]
     return {"filas": filas, "pendientes": familias_pendientes}
+
+def datos_viabilidad(df: pd.DataFrame) -> dict:
+    """Índice de viabilidad: valor de los servicios a precio externo ÷ gasto
+    del taller, por mes y en el año. Mayor que 1 = el taller produjo más de lo
+    que habría costado tercerizar esos mismos servicios.
+
+    - Servicios: equipos atendidos sin las bajas (dar de baja no se contrataría
+      a tarifa de mantenimiento), ubicados en el mes de su fecha de referencia
+      (fin, finalización o diagnóstico). Los que no tienen ninguna fecha suman
+      al año pero no a un mes.
+    - Gasto: el mismo cálculo del costo cargado, mes por mes.
+    - Punto de equilibrio: costo de un mes con el personal vinculado al corte
+      ÷ valor promedio por servicio.
+    """
+    atendidos = equipos_atendidos(df)
+    serv = df[atendidos & df["Tipo_norm"].ne("Baja")].copy()
+    corte = df.loc[atendidos, "fecha_ref"].max()
+    if serv.empty or pd.isna(corte):
+        return {"meses": [], "servicios": 0}
+
+    serv["valor"] = serv["Familia_norm"].map(precio_externo)
+    # Sensibilidad: las familias sin cotización valoradas con la cotización más baja
+    precio_bajo = min(BENCHMARKS_EXTERNOS.values(), default=PRECIO_EXTERNO_GENERAL)
+    serv["valor_bajo"] = serv["Familia_norm"].map(lambda f: BENCHMARKS_EXTERNOS.get(f, precio_bajo))
+    serv["terminado"] = (serv["fecha_fin"].notna() | (serv["Tiempo mantenimiento"] > 0)
+                         | serv["Estado_norm"].eq("Finalizada"))
+    serv["mes"] = serv["fecha_ref"].dt.to_period("M")
+
+    inicio_anio = pd.Timestamp(corte.year, 1, 1)
+    meses = []
+    for mes in pd.period_range(inicio_anio, corte, freq="M"):
+        desde = mes.start_time.normalize()
+        hasta = min(mes.end_time.normalize(), corte)
+        s = serv[serv["mes"] == mes]
+        gasto = _gasto_periodo(desde, hasta)
+        valor = float(s["valor"].sum())
+        meses.append({
+            "mes": fmt_mes_es(desde),
+            "parcial": hasta < mes.end_time.normalize(),
+            "hasta": int(hasta.day),
+            "personas": _personas_activas(hasta),
+            "servicios": int(len(s)),
+            "terminados": int(s["terminado"].sum()),
+            "gasto": round(gasto, 0),
+            "valor": round(valor, 0),
+            "indice": round(valor / gasto, 2) if gasto else None,
+        })
+
+    sin_fecha = serv[serv["fecha_ref"].isna()]
+    gasto_total = _gasto_periodo(inicio_anio, corte)
+    valor_total = float(serv["valor"].sum())
+    valor_prom = valor_total / len(serv)
+
+    personas_corte = _personas_activas(corte)
+    costo_mes = (sum(p["costo_mensual"] for p in PERSONAL_ACTUAL
+                     if pd.Timestamp(p["inicio"]) <= corte <= pd.Timestamp(p["fin"]))
+                 + OTROS_COSTOS_ANUAL / 12) * (1 + PCT_INDIRECTOS)
+    equilibrio = costo_mes / valor_prom if valor_prom else None
+    con_personal = [m for m in meses if m["personas"] > 0]
+
+    return {
+        "meses": meses,
+        "servicios": int(len(serv)),
+        "terminados": int(serv["terminado"].sum()),
+        "sin_fecha_n": int(len(sin_fecha)),
+        "sin_fecha_terminados": int(sin_fecha["terminado"].sum()),
+        "sin_fecha_valor": round(float(sin_fecha["valor"].sum()), 0),
+        "bajas": int((atendidos & df["Tipo_norm"].eq("Baja")).sum()),
+        "gasto": round(gasto_total, 0),
+        "valor": round(valor_total, 0),
+        "indice": round(valor_total / gasto_total, 2) if gasto_total else None,
+        "precio_bajo": precio_bajo,
+        "indice_bajo": round(float(serv["valor_bajo"].sum()) / gasto_total, 2) if gasto_total else None,
+        "meses_viables": [m["mes"] for m in meses if m["indice"] is not None and m["indice"] >= 1],
+        "n_meses_personal": len(con_personal),
+        "prom_mes": round(sum(m["servicios"] for m in con_personal) / len(con_personal), 1) if con_personal else 0,
+        "valor_prom": round(valor_prom, 0),
+        "personas_corte": personas_corte,
+        "costo_mes": round(costo_mes, 0),
+        "equilibrio_mes": round(equilibrio, 1) if equilibrio else None,
+        "equilibrio_persona": round(equilibrio / personas_corte, 1) if equilibrio and personas_corte else None,
+        "familias_general": sorted(set(serv["Familia_norm"]) - set(BENCHMARKS_EXTERNOS)),
+    }
+
 
 def datos_alcance(df: pd.DataFrame) -> dict:
     """Indicador normalizado de 'fuera de alcance'. El campo original tiene
