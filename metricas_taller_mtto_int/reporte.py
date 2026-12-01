@@ -171,7 +171,10 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
         "COSTO_ACUM_TALLER": fmt_cop(ejec["cargado_costo_acum"]),
         "PERSONAS_TALLER": ejec["cargado_personas"],
         "DELTA_CARGADO_2025": f"{'+' if ejec['cargado_delta_2025_pct'] >= 0 else '-'}{abs(ejec['cargado_delta_2025_pct']):.0f}%",
-        "N_PEND_COSTEO": cal["diag_sin_costo_n"],
+        "N_ATENDIDOS": ejec["cargado_n_atendidos"],
+        "N_ATEND_SIN_COSTO": cal["atendidos_sin_costo_n"],
+        "HIST_SIN_FECHA": (f" {hist['n_sin_fecha']} equipos atendidos sin ninguna fecha no aparecen."
+                           if hist["n_sin_fecha"] else ""),
         "N_CON_COSTO": cal["n_con_costo"],
 
         # Por familia (alturas dinámicas según número de barras)
@@ -200,7 +203,7 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
 
         # Datos pendientes
         "CAL_N_TOTAL": cal["n_total"],
-        "CAL_N_DIAG": cal["n_diagnosticadas"],
+        "CAL_N_ATENDIDOS": cal["n_atendidos"],
         "CAL_DIAG_SIN_COSTO_N": cal["diag_sin_costo_n"],
         "CAL_FIN_SIN_FECHA_N": cal["fin_sin_fecha_n"],
         "CAL_FIN_SIN_COSTO_N": cal["fin_sin_costo_n"],

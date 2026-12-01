@@ -35,29 +35,43 @@ def _personas_activas(fecha: pd.Timestamp) -> int:
                for p in PERSONAL_ACTUAL)
 
 
+def equipos_atendidos(df: pd.DataFrame) -> pd.Series:
+    """Equipos que el taller ya atendió: tienen fecha de diagnóstico, costo
+    registrado o fecha de fin de mantenimiento (basta con una, porque hay
+    órdenes con costo pero sin la fecha de diagnóstico diligenciada). Las bajas
+    cuentan, porque también se diagnosticaron; las órdenes marcadas REPETIDO
+    no, para no contar dos veces el mismo equipo. Es el complemento de los
+    "equipos sin intervenir" de datos_calidad()."""
+    intervenido = (df["fecha_diag"].notna()
+                   | (df["Costo Total Mantenimiento"] > 0)
+                   | df["fecha_fin"].notna())
+    return intervenido & ~df["Estado_norm"].eq("Repetido")
+
+
 def costo_cargado_taller(df: pd.DataFrame) -> dict:
-    """Costo "totalmente cargado" por mantenimiento del año en curso, calculado
-    en tiempo real con lo efectivamente gastado y trabajado a la fecha:
+    """Costo "totalmente cargado" por equipo atendido en el año en curso,
+    calculado en tiempo real con lo efectivamente gastado y trabajado a la fecha:
 
     - Personal: costo mensual de cada persona por los días que ha trabajado
       entre su fecha de inicio y la fecha de corte de los datos (según
       PERSONAL_ACTUAL en config), sin proyectar días futuros.
     - Otros costos (área, insumos, EPP): prorrateados por la fracción del año
       transcurrida, más el % de indirectos.
-    - Denominador: intervenciones diagnosticadas a la fecha de los datos.
+    - Denominador: equipos atendidos a la fecha de los datos (ver
+      equipos_atendidos()); los que aún no se atienden no cuentan.
 
     Se compara contra el modelo 2025 ($65.192.289 / 175 = $372.527), que queda
     solo como referencia histórica.
     """
     ref_2025 = MODELO_2025["costo_anual"] / MODELO_2025["mantenimientos"]
 
-    diag = df[df["fecha_diag"].notna()]
-    n_diag = len(diag)
-    fecha_max = diag["fecha_ref"].max()
+    atendidos = df[equipos_atendidos(df)]
+    n_atendidos = len(atendidos)
+    fecha_max = atendidos["fecha_ref"].max()
 
-    if not n_diag or pd.isna(fecha_max):
+    if not n_atendidos or pd.isna(fecha_max):
         return {"real": round(ref_2025, 0), "ref_2025": round(ref_2025, 0),
-                "costo_acumulado": 0, "n_diagnosticadas": 0, "delta_2025_pct": 0.0,
+                "costo_acumulado": 0, "n_atendidos": 0, "delta_2025_pct": 0.0,
                 "personas": _personas_activas(pd.Timestamp.today().normalize())}
 
     # Meses transcurridos del año de los datos (el mes en curso cuenta
@@ -75,13 +89,13 @@ def costo_cargado_taller(df: pd.DataFrame) -> dict:
 
     otros = OTROS_COSTOS_ANUAL * (meses_transcurridos / 12)
     costo_acumulado = (costo_personal + otros) * (1 + PCT_INDIRECTOS)
-    real = costo_acumulado / n_diag
+    real = costo_acumulado / n_atendidos
 
     return {
         "real": round(real, 0),
         "ref_2025": round(ref_2025, 0),
         "costo_acumulado": round(costo_acumulado, 0),
-        "n_diagnosticadas": n_diag,
+        "n_atendidos": n_atendidos,
         "delta_2025_pct": round((real - ref_2025) / ref_2025 * 100, 1),
         # Personas vinculadas a la fecha de corte (no el total que pasó en el año)
         "personas": _personas_activas(fecha_max),
@@ -149,7 +163,7 @@ def metricas_ejecutivas(df: pd.DataFrame) -> dict:
         "costo_cargado_2025": cargado["ref_2025"],
         "cargado_delta_2025_pct": cargado["delta_2025_pct"],
         "cargado_costo_acum": cargado["costo_acumulado"],
-        "cargado_n_diag": cargado["n_diagnosticadas"],
+        "cargado_n_atendidos": cargado["n_atendidos"],
         "cargado_personas": cargado["personas"],
     }
 
@@ -324,6 +338,8 @@ def datos_calidad(df: pd.DataFrame) -> dict:
     return {
         "n_total": int(len(df)),
         "n_diagnosticadas": int(diagnosticada.sum()),
+        "n_atendidos": int(equipos_atendidos(df).sum()),
+        "atendidos_sin_costo_n": int((equipos_atendidos(df) & sin_costo).sum()),
         "n_con_costo": int((~sin_costo).sum()),
         "no_intervenidos_n": int(len(no_intervenidos)),
         "no_intervenidos": _filas(no_intervenidos),
@@ -347,10 +363,11 @@ def datos_calidad(df: pd.DataFrame) -> dict:
 
 
 def series_historico(df: pd.DataFrame) -> dict:
-    # Intervención = orden diagnosticada (aunque aún no tenga costos registrados,
+    # Intervención = equipo atendido (aunque aún no tenga costos registrados,
     # p.ej. pendientes de la campaña de microscopios). Las pendientes suman 0 al costo.
-    interv = df[df["fecha_diag"].notna()].copy()
-    interv = interv[interv["fecha_ref"].notna()]
+    # Los atendidos sin ninguna fecha no se pueden ubicar en un mes.
+    atendidos = df[equipos_atendidos(df)]
+    interv = atendidos[atendidos["fecha_ref"].notna()]
     hist = interv.groupby("anio_mes").agg(
         cantidad=("Costo Total Mantenimiento","count"),
         costo=("Costo Total Mantenimiento","sum"),
@@ -359,6 +376,7 @@ def series_historico(df: pd.DataFrame) -> dict:
         "labels": [fmt_mes_es(pd.Period(s).to_timestamp()) for s in hist["anio_mes"]],
         "cantidad": hist["cantidad"].tolist(),
         "costo": hist["costo"].round(0).tolist(),
+        "n_sin_fecha": int(len(atendidos) - len(interv)),
     }
 
 def datos_por_facultad(df: pd.DataFrame) -> dict:
@@ -371,9 +389,9 @@ def datos_por_facultad(df: pd.DataFrame) -> dict:
 
     dist = df.groupby("Facultad_norm").size().reset_index(name="n").sort_values("n", ascending=False)
 
-    # Total de intervenciones realizadas (diagnosticadas) por facultad, sin
-    # filtrar por costo — misma definición que en datos_por_familia().
-    realizadas = (df[df["fecha_diag"].notna()]
+    # Total de equipos atendidos por facultad, sin filtrar por costo — misma
+    # definición que en datos_por_familia().
+    realizadas = (df[equipos_atendidos(df)]
                   .groupby("Facultad_norm").size().reset_index(name="n")
                   .sort_values("n", ascending=False))
 
@@ -410,10 +428,10 @@ def datos_por_familia(df: pd.DataFrame) -> dict:
 
     all_fam = df.groupby("Familia_norm").size().reset_index(name="n").sort_values("n",ascending=False)
 
-    # Intervenciones realizadas (diagnosticadas) por familia, sin filtrar por costo:
-    # para la torta, que debe reflejar toda la intervención hecha aunque aún no
-    # tenga costos registrados (misma definición que series_historico()).
-    realizadas = (df[df["fecha_diag"].notna()]
+    # Equipos atendidos por familia, sin filtrar por costo: para la torta, que
+    # debe reflejar toda la intervención hecha aunque aún no tenga costos
+    # registrados (misma definición que series_historico()).
+    realizadas = (df[equipos_atendidos(df)]
                   .groupby("Familia_norm").size().reset_index(name="n")
                   .sort_values("n", ascending=False))
 

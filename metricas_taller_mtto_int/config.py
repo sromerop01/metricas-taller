@@ -22,7 +22,7 @@ MODELO_2025 = {
 # ─── MODELO DEL AÑO EN CURSO (se calcula en tiempo real) ────────────────────
 # El costo cargado 2026 NO es una constante: metricas.py acumula el costo del
 # personal por los días realmente trabajados + los otros costos prorrateados,
-# y lo divide entre las intervenciones diagnosticadas a la fecha de los datos.
+# y lo divide entre los equipos atendidos a la fecha de los datos.
 
 # Personal del taller: costo mensual y período de vinculación, con fechas
 # "aaaa-mm-dd" y ambas inclusive. Solo se cuenta lo trabajado hasta la fecha

@@ -50,7 +50,7 @@
     <div class="metric metric-warning">
       <div class="metric-label">Marginal vs. taller cargado</div>
       <div class="metric-value">{{COSTO_MARGINAL}} / {{COSTO_CARGADO}}</div>
-      <div class="metric-sub">taller 2026 a la fecha: {{COSTO_ACUM_TALLER}} ({{PERSONAS_TALLER}} personas al corte) · 2025: {{COSTO_CARGADO_2025}} ({{DELTA_CARGADO_2025}} vs 2025)</div>
+      <div class="metric-sub">taller 2026 a la fecha: {{COSTO_ACUM_TALLER}} ÷ {{N_ATENDIDOS}} equipos atendidos ({{PERSONAS_TALLER}} personas al corte) · 2025: {{COSTO_CARGADO_2025}} ({{DELTA_CARGADO_2025}} vs 2025)</div>
     </div>
   </div>
 
@@ -58,7 +58,7 @@
     <div class="card">
       <div class="card-title">Histórico de intervenciones (cantidad)</div>
       <div style="font-size:11px;color:#888780;margin:-6px 0 10px">
-        Incluye {{N_PEND_COSTEO}} órdenes diagnosticadas aún sin costos registrados.
+        Equipos atendidos; incluye {{N_ATEND_SIN_COSTO}} aún sin costos registrados.{{HIST_SIN_FECHA}}
       </div>
       <div class="chart-wrap" style="height:200px">
         <canvas id="c-hist" role="img" aria-label="Histórico de intervenciones en cantidad"></canvas>
@@ -229,7 +229,7 @@
         <strong>Costo marginal:</strong> lo registrado en cada orden de GESPRO (diagnóstico, mano de obra,
         insumos y repuestos). <strong>Costo cargado:</strong> todo lo gastado por el taller en el año hasta
         la fecha de corte (personal, área, insumos, EPP e indirectos) dividido entre las intervenciones
-        diagnosticadas; es un promedio de todo el taller, igual para todas las familias.
+        atendidos; es un promedio de todo el taller, igual para todas las familias.
         "Ahorro / interv." y "Ahorro %" usan el costo marginal.
       </div>
     </div>
@@ -248,8 +248,8 @@
   <p class="section-title">Intervenciones y datos pendientes</p>
 
   <div class="card" style="font-size:13px;color:#5f5e5a;margin-bottom:22px">
-    De las {{CAL_N_TOTAL}} solicitudes, <strong style="color:#1a1a18">{{CAL_N_DIAG}} están diagnosticadas</strong>
-    (es lo que cuenta el histórico de intervenciones) pero solo
+    De las {{CAL_N_TOTAL}} solicitudes, <strong style="color:#1a1a18">{{CAL_N_ATENDIDOS}} equipos ya se atendieron</strong>
+    (tienen diagnóstico, costo o fecha de fin; es lo que cuentan el histórico y el costo cargado) pero solo
     <strong style="color:#1a1a18">{{N_CON_COSTO}} tienen costos registrados</strong>
     (es la base de todas las métricas de costo), y
     <strong style="color:#1a1a18">{{CAL_NO_INTERV_N}} equipos aún no se han intervenido</strong>
@@ -566,7 +566,7 @@ new Chart(document.getElementById('c-fac-dist'), {
   }
 });
 
-// P3 — Intervenciones por facultad (torta, todas las diagnosticadas)
+// P3 — Intervenciones por facultad (torta, todos los equipos atendidos)
 const facPieTotal = facData.realizadas_n.reduce((a,b) => a+b, 0);
 new Chart(document.getElementById('c-fac-interv'), {
   type: 'doughnut',
