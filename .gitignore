@@ -7,6 +7,8 @@
 *.csv
 # Archivos de bloqueo que crea Excel mientras el libro está abierto
 ~$*
+# Cotizaciones de proveedores: documentos externos, no se versionan
+/Cotizaciones/
 
 # ─── Salidas generadas por los scripts ──────────────────────────────────────
 # Se regeneran con gespro_reporte.py y gespro_correlacion.py
