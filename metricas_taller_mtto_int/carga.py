@@ -1,5 +1,7 @@
 """Carga y limpieza de la hoja "Solicitudes 2026" del Excel de GESPRO."""
 
+import re
+
 import pandas as pd
 
 from metricas_taller_mtto_int.config import FAMILIA_POR_PLACA
@@ -44,15 +46,39 @@ RENOMBRAR_COLUMNAS = {
     "Estado del informe": "¿Se le realizo el informe?",
 }
 
+COLS_PARTES_COSTO = ["Costo diagnostico", "Costo mantenimiento M.O", "Insumos por hora", "Repuesto"]
+
+
+def _texto_a_pesos(texto: str):
+    """"$51.009" → 51009.0 (punto de miles, coma decimal). None si no es un valor en pesos."""
+    if "$" not in texto:
+        return None
+    t = texto.strip().replace("$", "").replace(" ", "")
+    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?", t):
+        return float(t.replace(".", "").replace(",", "."))
+    return None
+
+
 def cargar_datos(ruta: str) -> pd.DataFrame:
     df = pd.read_excel(ruta, sheet_name="Solicitudes 2026")
     df = df.rename(columns=lambda c: RENOMBRAR_COLUMNAS.get(str(c).strip(), c))
     df = df[df[COLS_IDENTIFICACION].notna().any(axis=1)].copy()
 
-    # Normalizar costos y tiempos (nombres de columna tal como están en la hoja real)
-    for col in ["Costo diagnostico", "Costo mantenimiento M.O", "Insumos por hora", "Repuesto",
-                "Costo Total Mantenimiento", "Tiempo diagnostico", "Tiempo mantenimiento", "Personal"]:
-        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
+    # Normalizar costos y tiempos (nombres de columna tal como están en la hoja real).
+    # Hay costos escritos como texto ("$51.009"): se leen como número y se marcan.
+    df["costo_en_texto"] = df[COLS_PARTES_COSTO + ["Costo Total Mantenimiento"]].map(
+        lambda v: isinstance(v, str) and _texto_a_pesos(v) is not None).any(axis=1)
+    for col in COLS_PARTES_COSTO + ["Costo Total Mantenimiento", "Tiempo diagnostico",
+                                    "Tiempo mantenimiento", "Personal"]:
+        pesos = df[col].map(lambda v: _texto_a_pesos(v) if isinstance(v, str) else None)
+        df[col] = pd.to_numeric(pesos.where(pesos.notna(), df[col]), errors="coerce").fillna(0)
+
+    # El total de GESPRO no siempre suma todos los componentes (hay fórmulas que dejan
+    # por fuera los insumos y filas sin fórmula): el reporte usa la suma. El total de
+    # GESPRO queda en costo_total_gespro para la página de datos pendientes.
+    df["costo_total_gespro"] = df["Costo Total Mantenimiento"]
+    suma = df[COLS_PARTES_COSTO].sum(axis=1)
+    df["Costo Total Mantenimiento"] = suma.where(suma > 0, df["costo_total_gespro"])
 
     # Fechas
     df["fecha_eval"]  = pd.to_datetime(df["Fecha de Evaluación de la solicitud"], errors="coerce")

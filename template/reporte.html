@@ -107,7 +107,7 @@
 
   <div class="card">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
-      <div class="card-title" style="margin:0">Intervenciones por familia y facultad</div>
+      <div class="card-title" style="margin:0">Intervenciones con costo, por familia y facultad</div>
     </div>
     <div class="chart-wrap" style="height:320px">
       <canvas id="c-cross" role="img" aria-label="Familia por facultad"></canvas>
@@ -151,6 +151,7 @@
     <div class="chart-wrap" style="height:240px">
       <canvas id="c-acum" role="img" aria-label="Costo acumulado por facultad"></canvas>
     </div>
+    <div style="font-size:12px;color:#888780;margin-top:10px">{{NOTA_ACUM}}</div>
   </div>
 
   <div class="row row-3" id="top-fam-cards">
@@ -163,7 +164,7 @@
       <thead>
         <tr>
           <th>Facultad</th>
-          <th style="text-align:right">Interv.</th>
+          <th style="text-align:right">Con costo</th>
           <th style="text-align:right">Diagnóstico</th>
           <th style="text-align:right">M. de obra</th>
           <th style="text-align:right">Insumos</th>
@@ -463,7 +464,7 @@
     <div class="metric metric-warning metric-sel" onclick="showCal(7,this)">
       <div class="metric-label">Costo total descuadrado</div>
       <div class="metric-value">{{CAL_TOTAL_DESC_N}}</div>
-      <div class="metric-sub">no es la suma de sus componentes</div>
+      <div class="metric-sub">en GESPRO no suma sus componentes o está en texto</div>
     </div>
     <div class="metric metric-warning metric-sel" onclick="showCal(8,this)">
       <div class="metric-label">Órdenes repetidas</div>
@@ -509,6 +510,7 @@
 
   <div class="card cal-tabla" style="display:none">
     <div class="card-title">Órdenes cuyo costo total no cuadra con sus componentes ({{CAL_TOTAL_DESC_N}})</div>
+    <div style="font-size:12px;color:#888780;margin:-6px 0 12px">El reporte usa la suma de diagnóstico, mano de obra, insumos y repuestos. Hay que corregir el total en GESPRO.</div>
     {{TABLA_TOTAL_DESC}}
   </div>
 

@@ -115,6 +115,12 @@ def equipos_atendidos(df: pd.DataFrame) -> pd.Series:
     return intervenido & ~df["Estado_norm"].eq("Repetido")
 
 
+def con_costo(df: pd.DataFrame) -> pd.DataFrame:
+    """Órdenes con costo registrado, sin las marcadas REPETIDO (el mismo equipo
+    no se cuenta dos veces)."""
+    return df[(df["Costo Total Mantenimiento"] > 0) & ~df["Estado_norm"].eq("Repetido")]
+
+
 def equipos_comparativa(df: pd.DataFrame) -> pd.Series:
     """Equipos que entran en la comparación con el precio externo: todos menos los
     repetidos y los que no se pueden atender, o solo los atendidos (ver
@@ -212,7 +218,7 @@ def metricas_resumen(df: pd.DataFrame) -> dict:
 def metricas_ejecutivas(df: pd.DataFrame) -> dict:
     """KPIs pensados para la página de resumen / justificación presupuestal:
     siempre con contexto de comparación, nunca un número aislado."""
-    interv = df[df["Costo Total Mantenimiento"] > 0].copy()
+    interv = con_costo(df).copy()
     n_total = len(interv)
     costo_total = interv["Costo Total Mantenimiento"].sum()
     costo_marginal_prom = costo_total / n_total if n_total else 0
@@ -613,13 +619,19 @@ def datos_calidad(df: pd.DataFrame) -> dict:
                                 f"a F. evaluación ({df.at[idx, 'fecha_eval']:%d/%m/%Y})")
     fechas_invalidas = df.loc[sorted(notas_fecha)]
 
-    # Costo total que no es la suma de sus componentes (p.ej. una fórmula que
-    # deja por fuera los insumos): las métricas usan el total tal como está.
+    # Costo total de GESPRO que no es la suma de sus componentes (p.ej. una fórmula
+    # que deja por fuera los insumos) o costos escritos como texto: el reporte usa la
+    # suma, pero hay que corregirlos en GESPRO.
     suma_componentes = df[COLS_COSTO].sum(axis=1)
-    total_descuadrado = df[(df["Costo Total Mantenimiento"] - suma_componentes).abs() > 1]
-    notas_total = {idx: [f"total ${df.at[idx, 'Costo Total Mantenimiento']:,.0f} · "
-                         f"suma de componentes ${suma_componentes[idx]:,.0f}"]
-                   for idx in total_descuadrado.index}
+    descuadre = (df["costo_total_gespro"] - suma_componentes).abs() > 1
+    total_descuadrado = df[descuadre | df["costo_en_texto"]]
+    notas_total = defaultdict(list)
+    for idx in total_descuadrado.index:
+        if df.at[idx, "costo_en_texto"]:
+            notas_total[idx].append("costos escritos como texto")
+        if descuadre[idx]:
+            notas_total[idx].append(f"total en GESPRO ${df.at[idx, 'costo_total_gespro']:,.0f} · "
+                                    f"suma de componentes ${suma_componentes[idx]:,.0f}")
 
     # Órdenes repetidas: marcadas REPETIDO o con una placa que aparece en otra
     # orden (puede ser legítimo si el equipo volvió al taller; queda para revisar).
@@ -681,7 +693,7 @@ def series_historico(df: pd.DataFrame) -> dict:
     }
 
 def datos_por_facultad(df: pd.DataFrame) -> dict:
-    interv = df[df["Costo Total Mantenimiento"] > 0]
+    interv = con_costo(df)
     fac = interv.groupby("Facultad_norm").agg(
         costo=("Costo Total Mantenimiento","sum"),
         cantidad=("Costo Total Mantenimiento","count"),
@@ -708,7 +720,7 @@ def datos_por_facultad(df: pd.DataFrame) -> dict:
     }
 
 def datos_por_familia(df: pd.DataFrame) -> dict:
-    interv = df[df["Costo Total Mantenimiento"] > 0]
+    interv = con_costo(df)
 
     fam = interv.groupby("Familia_norm").agg(
         costo=("Costo Total Mantenimiento","sum"),
@@ -750,7 +762,7 @@ def datos_por_familia(df: pd.DataFrame) -> dict:
     }
 
 def datos_impacto_facultad(df: pd.DataFrame) -> dict:
-    interv = df[df["Costo Total Mantenimiento"] > 0].copy()
+    interv = con_costo(df).copy()
     interv = interv.sort_values("fecha_ref")
 
     facultades = sorted(interv["Facultad_norm"].unique())
@@ -786,9 +798,12 @@ def datos_impacto_facultad(df: pd.DataFrame) -> dict:
         costo_rep=("Repuesto","sum"),
     ).reset_index()
 
+    sin_fecha = interv[interv["fecha_ref"].isna()]
     return {
         "facultades": facultades,
         "acumulados": acumulados,
+        "sin_fecha_n": int(len(sin_fecha)),
+        "sin_fecha_costo": round(float(sin_fecha["Costo Total Mantenimiento"].sum()), 0),
         "top_fam": top_fam,
         "resumen": resumen_fac.to_dict(orient="records"),
     }

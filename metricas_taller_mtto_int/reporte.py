@@ -68,7 +68,7 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
       <div class="card-title">{E(fac_name)}</div>
       <div style="font-size:13px;color:#5f5e5a;margin-bottom:8px">Familia más impactada:</div>
       <div style="font-size:15px;font-weight:500;color:#185fa5;margin-bottom:4px">{E(imp['top_fam'][fac_name]['familia'])}</div>
-      <div style="font-size:13px;color:#5f5e5a">{imp['top_fam'][fac_name]['n']} intervenciones &nbsp;·&nbsp; ${imp['top_fam'][fac_name]['costo']:,.0f} COP</div>
+      <div style="font-size:13px;color:#5f5e5a">{imp['top_fam'][fac_name]['n']} intervenciones con costo &nbsp;·&nbsp; ${imp['top_fam'][fac_name]['costo']:,.0f} COP</div>
     </div>""" for fac_name in imp["facultades"] if fac_name in imp["top_fam"])
 
     filas_resumen_facultad = ''.join(f"""
@@ -286,6 +286,9 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
         # Por facultad
         "OPCIONES_FACULTADES": opciones_facultades,
         "TARJETAS_TOP_FAM": tarjetas_top_fam,
+        "NOTA_ACUM": (f"No incluye {imp['sin_fecha_n']} intervenciones con costo pero sin ninguna fecha "
+                      f"({fmt_cop(imp['sin_fecha_costo'])}); por eso puede terminar por debajo del costo total."
+                      if imp["sin_fecha_n"] else ""),
         "FILAS_RESUMEN_FACULTAD": filas_resumen_facultad,
         "ALC_ESPECIFICADAS": alc["total_especificadas"],
         "ALC_TOTAL": alc["total_solicitudes"],
