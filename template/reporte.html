@@ -39,7 +39,7 @@
     </div>
     <div class="metric {{AHORRO_CLASE}}">
       <div class="metric-label">Ahorro por internalizar</div>
-      <div class="metric-value metric-value-2">{{AHORRO}} <span class="metric-tag">con costo marginal</span></div>
+      <div class="metric-value metric-value-2">{{AHORRO_COSTEO}} <span class="metric-tag">con costeo de servicio</span></div>
       <div class="metric-value metric-value-2">{{AHORRO_CARGADO}} <span class="metric-tag">con costo cargado</span></div>
       <div class="metric-sub">vs. tercerizar · {{AHORRO_ALCANCE}}</div>
     </div>
@@ -51,7 +51,7 @@
     <div class="metric metric-warning">
       <div class="metric-label">Marginal vs. taller cargado</div>
       <div class="metric-value">{{COSTO_MARGINAL}} / {{COSTO_CARGADO}}</div>
-      <div class="metric-sub">taller 2026 a la fecha: {{COSTO_ACUM_TALLER}} ÷ {{N_ATENDIDOS}} equipos atendidos ({{PERSONAS_TALLER}} personas al corte) · 2025: {{COSTO_CARGADO_2025}} ({{DELTA_CARGADO_2025}} vs 2025)</div>
+      <div class="metric-sub">taller 2026 al {{CARGADO_HASTA}}: {{COSTO_ACUM_TALLER}} ÷ {{N_EQUIPOS}} equipos, {{N_POR_ATENDER}} por atender ({{PERSONAS_TALLER}} personas al corte) · 2025: {{COSTO_CARGADO_2025}} ({{DELTA_CARGADO_2025}} vs 2025)</div>
     </div>
   </div>
 
@@ -212,13 +212,15 @@
         <thead>
           <tr>
             <th>Familia</th>
-            <th style="text-align:right">Interv.</th>
+            <th style="text-align:right">Equipos</th>
+            <th style="text-align:right">Por atender</th>
+            <th style="text-align:right">Precio externo prom.</th>
             <th style="text-align:right">Costo marginal prom.</th>
-            <th style="text-align:right">Ref. externa</th>
-            <th style="text-align:right">Ahorro / interv.</th>
-            <th style="text-align:right">Ahorro %</th>
-            <th style="text-align:right">Ahorro acum. marginal</th>
+            <th style="text-align:right">Costeo de servicio</th>
             <th style="text-align:right">Costo cargado prom.</th>
+            <th style="text-align:right">Ahorro % (costeo)</th>
+            <th style="text-align:right">Ahorro acum. marginal</th>
+            <th style="text-align:right">Ahorro acum. costeo</th>
             <th style="text-align:right">Ahorro acum. cargado</th>
           </tr>
         </thead>
@@ -228,20 +230,19 @@
       </table>
       <div style="font-size:12px;color:#888780;margin-top:14px">
         <strong>Costo marginal:</strong> lo registrado en cada orden de GESPRO (diagnóstico, mano de obra,
-        insumos y repuestos). <strong>Costo cargado:</strong> todo lo gastado por el taller en el año hasta
-        la fecha de corte (personal, área, insumos, EPP e indirectos) dividido entre las intervenciones
-        atendidos; es un promedio de todo el taller, igual para todas las familias.
-        "Ahorro / interv." y "Ahorro %" usan el costo marginal.
+        insumos y repuestos). A los {{IE_SIN_COSTO}} equipos sin costo registrado se les pone el promedio de su familia. <strong>Costeo de servicio:</strong> lo que cuesta un servicio según el archivo de costeo;
+        suma el informe, la protección personal y el 5% de indirectos, pero no los repuestos. <strong>Costo cargado:</strong> todo lo gastado por el taller desde que empezó
+        a funcionar ({{INICIO_TALLER}}) hasta el {{CARGADO_HASTA}} (personal, área, insumos, EPP e indirectos) dividido
+        entre los {{IE_N}} equipos; es un promedio de todo el taller, igual para todas las familias. Incluye los
+        salarios completos, también el tiempo en otras funciones.
+        <br><strong>Precio externo:</strong> promedio de los precios de cada servicio. {{IE_R_COT}} equipos tienen
+        cotización, {{IE_R_PAR}} usan un supuesto (la cotización de un trabajo parecido) y {{IE_R_COS}} usan el precio del archivo
+        de costeo. La lista completa está en Viabilidad.
+        <br><strong>Equipos:</strong> todos los de GESPRO, sin los repetidos ni los {{VIAB_NO_ATENDER}} que no se encontraron o no se revisaron. {{IE_POR_ATENDER}} todavía no se han atendido.
       </div>
     </div>
   </div>
 
-  <div class="card" style="margin-top:22px"{{PEND_OCULTAR}}>
-    <div class="card-title">Familias sin referencia externa todavía</div>
-    <div class="pendiente-list">
-      {{CHIPS_PENDIENTES}}
-    </div>
-  </div>
 </div>
 
 <!-- ══════════════════════ PÁGINA 5: VIABILIDAD ══════════════════════ -->
@@ -257,9 +258,10 @@
 
   <div class="metric-grid">
     <div class="metric {{VIAB_CLASE}}">
-      <div class="metric-label">Índice del año</div>
+      <div class="metric-label">Índice con los {{VIAB_SERVICIOS}} equipos</div>
       <div class="metric-value">{{VIAB_INDICE}}</div>
-      <div class="metric-sub">{{VIAB_VALOR}} de valor a precio externo / {{VIAB_GASTO}} de gasto</div>
+      <div class="metric-sub">{{VIAB_VALOR}} de valor / {{VIAB_GASTO}} de gasto al {{VIAB_FIN}} · incluye {{VIAB_POR_ATENDER}} por atender ·
+        solo los {{VIAB_ATENDIDOS}} atendidos al {{VIAB_CORTE}}: <strong>{{VIAB_INDICE_HOY}}</strong></div>
     </div>
     <div class="metric">
       <div class="metric-label">Meses en que el taller se pagó solo</div>
@@ -272,9 +274,9 @@
       <div class="metric-sub">con {{VIAB_PERSONAS}} personas ({{VIAB_EQ_PERSONA}} por persona) · un mes cuesta {{VIAB_COSTO_MES}}</div>
     </div>
     <div class="metric">
-      <div class="metric-label">Servicios al mes en promedio</div>
+      <div class="metric-label">Servicios atendidos al mes, en promedio</div>
       <div class="metric-value">{{VIAB_PROM_MES}}</div>
-      <div class="metric-sub">en los {{VIAB_N_MESES}} meses con personal</div>
+      <div class="metric-sub">desde el {{INICIO_TALLER}}</div>
     </div>
   </div>
 
@@ -308,17 +310,97 @@
     </table>
   </div>
 
+  <div class="card" style="margin-bottom:22px">
+    <div class="card-title">Costo de cada servicio: taller vs. afuera</div>
+    <table>
+      <thead>
+        <tr>
+          <th>Familia</th>
+          <th style="text-align:right">Servicios</th>
+          <th style="text-align:right">Costeo de servicio</th>
+          <th style="text-align:right">Precio externo prom.</th>
+          <th style="text-align:right">Total con costeo</th>
+          <th style="text-align:right">Total a precio externo</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{FILAS_COSTEO}}
+      </tbody>
+    </table>
+    <div style="font-size:12px;color:#888780;margin-top:14px">
+      Según el costeo, estos servicios cuestan {{COSTEO_TOTAL}}, pero el gasto del taller al {{VIAB_FIN}} es {{VIAB_GASTO}}. La diferencia
+      ({{COSTEO_FALTANTE}}) es sobre todo tiempo pagado que el costeo no le carga a ningún servicio. Ver el reparto del tiempo, abajo.<br>
+      * Sin hoja propia en el costeo ({{COSTEO_N_GENERAL}} servicios): se usa la de equipos de laboratorio. El costeo está hecho para
+      mantenimiento preventivo y aquí se aplica también a los {{COSTEO_N_OTROS_TIPOS}} servicios correctivos, sin clasificar o de baja.
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:22px">
+    <div class="card-title">De dónde sale cada precio externo</div>
+    <table>
+      <thead>
+        <tr>
+          <th>Equipo y trabajo</th>
+          <th style="text-align:right">Servicios</th>
+          <th style="text-align:right">Precio sin IVA</th>
+          <th>Respaldo</th>
+          <th>Fuente</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{FILAS_PRECIOS}}
+      </tbody>
+    </table>
+    <div style="font-size:12px;color:#888780;margin-top:14px">
+      <strong>{{RESP_N_COT}} servicios</strong> ({{RESP_V_COT}}) tienen cotización, <strong>{{RESP_N_PAR}}</strong> ({{RESP_V_PAR}})
+      usan el precio de un trabajo parecido y <strong>{{RESP_N_COS}}</strong> ({{RESP_V_COS}}) usan el precio del archivo de
+      costeo. Para láser, centro de mecanizado y autoclave se usa la cotización más cara, salvo si la máquina tiene la suya. La prensa y el motoventilador usan la de una máquina parecida. Las de láser, ruteadora y prensa incluyen repuestos, que el costeo del taller no cuenta.
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:22px">
+    <div class="card-title">Reparto del tiempo del personal</div>
+    <div style="font-size:13px;color:#5f5e5a;margin-bottom:14px">
+      Al {{VIAB_FIN}} se habrán pagado <strong>{{H_PAGADAS}} horas</strong> ({{H_MES}} al mes por persona, según el valor por hora de GESPRO). En mantenimiento hay registradas
+      <strong>{{H_REGISTRADAS}} ({{H_PCT_REG}})</strong>; con los informes y los {{H_SIN_HORAS}} equipos sin horas (atendidos o por atender) serían
+      unas {{H_ESTIMADAS}} ({{H_PCT_EST}}). El resto puede ser otras funciones, horas sin registrar o tiempo libre.
+      <br>El índice llega a 1 si mantenimiento ocupa <strong>hasta el {{PARTE_MAX}}</strong> del tiempo
+      ({{PARTE_MAX_BAJO}} en el escenario bajo).
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Tiempo en mantenimiento</th>
+          <th style="text-align:right">Gasto que le toca</th>
+          <th style="text-align:right">Índice</th>
+          <th style="text-align:right">Índice, escenario bajo</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{FILAS_TIEMPO}}
+      </tbody>
+    </table>
+    <div style="font-size:12px;color:#5f5e5a;margin-top:14px">{{FUNCIONES}}</div>
+    <div style="font-size:12px;color:#888780;margin-top:8px">
+      Solo se reparten los salarios; área, insumos y EPP se cargan completos a mantenimiento. El escenario bajo cobra
+      como una visita ({{VIAB_PRECIO_VISITA}}) los {{VIAB_SIN_HORAS}} servicios sin horas de mantenimiento registradas.
+    </div>
+  </div>
+
   <div class="card" style="font-size:12px;color:#5f5e5a">
     <div class="card-title">Cómo se calcula</div>
     <ul style="padding-left:18px">
-      <li><strong>Servicios:</strong> los {{VIAB_SERVICIOS}} equipos atendidos sin contar las {{VIAB_BAJAS}} bajas,
-        cada uno en el mes de su fecha de fin (o de diagnóstico, si no tiene fecha de fin). {{VIAB_SIN_TERMINAR}} están
-        diagnosticados y les falta el mantenimiento; se cuentan porque se van a terminar.</li>
+      <li><strong>Servicios:</strong> los {{VIAB_SERVICIOS}} equipos de GESPRO, sin los repetidos ni los {{VIAB_NO_ATENDER}} que no se encontraron o no se revisaron. {{VIAB_ATENDIDOS}} ya se
+        atendieron, cada uno en el mes de su fecha de fin (o de diagnóstico, si no tiene fecha de fin); a {{VIAB_SIN_TERMINAR}} de ellos
+        les falta el mantenimiento. Los otros {{VIAB_POR_ATENDER}} están por atender; se cuentan porque se van a atender. Las
+        {{VIAB_BAJAS}} bajas valen una visita de diagnóstico.</li>
       <li><strong>Gasto:</strong> el mismo cálculo del costo cargado, mes por mes: personal por los días trabajados,
-        área, insumos y EPP prorrateados, más el 5% de indirectos.</li>
-      <li><strong>Precios externos:</strong> {{VIAB_PRECIOS}}. Las demás familias ({{VIAB_FAM_GENERAL}}) se valoran a
-        {{VIAB_PRECIO_GENERAL}}, la cotización de equipos generales de GESPRO, que es el dato más incierto del índice:
-        si valieran {{VIAB_PRECIO_BAJO}}, el índice del año sería {{VIAB_INDICE_BAJO}}.</li>
+        área, insumos y EPP prorrateados, más el 5% de indirectos. Se cuenta desde el {{INICIO_TALLER}}, cuando el
+        taller empezó a funcionar, hasta el {{VIAB_FIN}}, cuando terminan los contratos: ese tiempo se necesita para atender
+        los equipos que faltan.</li>
+      <li><strong>Precios externos:</strong> los de la tabla de arriba. Lo más incierto es cuánto valen los
+        {{VIAB_SIN_HORAS}} servicios sin horas de mantenimiento registradas: si se cobraran como una visita
+        ({{VIAB_PRECIO_VISITA}}), el índice sería {{VIAB_INDICE_BAJO}}.</li>
       <li><strong>Punto de equilibrio:</strong> lo que cuesta un mes con el personal vinculado al corte, dividido entre
         el valor promedio de un servicio a precio externo ({{VIAB_VALOR_PROM}}).</li>
     </ul>
@@ -331,7 +413,7 @@
 
   <div class="card" style="font-size:13px;color:#5f5e5a;margin-bottom:22px">
     De las {{CAL_N_TOTAL}} solicitudes, <strong style="color:#1a1a18">{{CAL_N_ATENDIDOS}} equipos ya se atendieron</strong>
-    (tienen diagnóstico, costo o fecha de fin; es lo que cuentan el histórico y el costo cargado) pero solo
+    (tienen diagnóstico, costo o fecha de fin; es lo que cuenta el histórico) pero solo
     <strong style="color:#1a1a18">{{N_CON_COSTO}} tienen costos registrados</strong>
     (es la base de todas las métricas de costo), y
     <strong style="color:#1a1a18">{{CAL_NO_INTERV_N}} equipos aún no se han intervenido</strong>
@@ -731,7 +813,7 @@ if(viabMeses.length){
   new Chart(document.getElementById('c-viab'), {
     type: 'bar',
     data: {
-      labels: viabMeses.map(m => m.mes + (m.parcial ? ` (al ${m.hasta})` : '')),
+      labels: viabMeses.map(m => m.mes + m.nota),
       datasets: [
         { type: 'line', label: 'Equilibrio', data: viabMeses.map(() => 1), order: 0,
           borderColor: '#5f5e5a', borderDash: [6,4], borderWidth: 1.5, pointRadius: 0, pointHitRadius: 0 },
@@ -775,6 +857,7 @@ if(ieData.filas.length){
       labels: ieData.filas.map(f => f.familia),
       datasets: [
         { label: 'Interno marginal (prom.)', data: ieData.filas.map(f => f.costo_interno), backgroundColor: '#1D9E75', borderRadius:4 },
+        { label: 'Costeo de servicio', data: ieData.filas.map(f => f.costeo), backgroundColor: '#378ADD', borderRadius:4 },
         { label: 'Interno cargado (prom. del taller)', data: ieData.filas.map(f => f.costo_cargado), backgroundColor: '#EF9F27', borderRadius:4 },
         { label: 'Referencia externa', data: ieData.filas.map(f => f.costo_externo), backgroundColor: '#E24B4A', borderRadius:4 },
       ]

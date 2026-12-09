@@ -7,12 +7,20 @@ import pandas as pd
 
 from metricas_taller_mtto_int.carga import fmt_mes_es
 from metricas_taller_mtto_int.config import (
-    BENCHMARKS_EXTERNOS,
+    CONTAR_POR_ATENDER,
+    COSTEO_SERVICIO,
+    COSTEO_SERVICIO_GENERAL,
+    HORAS_INFORME,
+    HORAS_MES_PERSONA,
+    INICIO_TALLER,
     MODELO_2025,
+    OBS_NO_ATENDER,
+    OTRAS_FUNCIONES,
     OTROS_COSTOS_ANUAL,
     PCT_INDIRECTOS,
     PERSONAL_ACTUAL,
-    PRECIO_EXTERNO_GENERAL,
+    PRECIO_VISITA,
+    PRECIOS_EXTERNOS,
 )
 
 
@@ -30,28 +38,68 @@ def _meses_entre(inicio: pd.Timestamp, fin: pd.Timestamp) -> float:
     return meses
 
 
+def _inicio_conteo(corte: pd.Timestamp) -> pd.Timestamp:
+    """Desde cuándo se cuenta el gasto del año: el 1 de enero o la fecha en que
+    empezó a funcionar el taller, si fue después."""
+    return max(pd.Timestamp(corte.year, 1, 1), pd.Timestamp(INICIO_TALLER))
+
+
 def _personas_activas(fecha: pd.Timestamp) -> int:
     """Personas de PERSONAL_ACTUAL vinculadas al taller en esa fecha."""
     return sum(pd.Timestamp(p["inicio"]) <= fecha <= pd.Timestamp(p["fin"])
                for p in PERSONAL_ACTUAL)
 
 
-def _gasto_periodo(desde: pd.Timestamp, hasta: pd.Timestamp) -> float:
-    """Gasto del taller entre dos fechas, ambas inclusive: cada persona por
-    los días que estuvo vinculada dentro del período, los otros costos
-    anuales prorrateados por la fracción del año y el % de indirectos."""
-    personal = sum(
-        p["costo_mensual"] * _meses_entre(max(pd.Timestamp(p["inicio"]), desde),
-                                          min(pd.Timestamp(p["fin"]), hasta))
-        for p in PERSONAL_ACTUAL)
+def _meses_persona(persona: dict, desde: pd.Timestamp, hasta: pd.Timestamp) -> float:
+    """Meses que una persona de PERSONAL_ACTUAL estuvo vinculada en el período."""
+    return _meses_entre(max(pd.Timestamp(persona["inicio"]), desde),
+                        min(pd.Timestamp(persona["fin"]), hasta))
+
+
+def _gasto_partes(desde: pd.Timestamp, hasta: pd.Timestamp) -> tuple[float, float]:
+    """(personal, otros costos) del taller entre dos fechas, ambas inclusive y
+    con el % de indirectos: cada persona por los días que estuvo vinculada
+    dentro del período y los otros costos anuales prorrateados."""
+    personal = sum(p["costo_mensual"] * _meses_persona(p, desde, hasta) for p in PERSONAL_ACTUAL)
     otros = OTROS_COSTOS_ANUAL * _meses_entre(desde, hasta) / 12
-    return (personal + otros) * (1 + PCT_INDIRECTOS)
+    return personal * (1 + PCT_INDIRECTOS), otros * (1 + PCT_INDIRECTOS)
 
 
-def precio_externo(familia: str) -> float:
-    """Precio de referencia externo de una familia: su cotización si la tiene,
-    si no, la de equipos generales."""
-    return BENCHMARKS_EXTERNOS.get(familia, PRECIO_EXTERNO_GENERAL)
+def _gasto_periodo(desde: pd.Timestamp, hasta: pd.Timestamp) -> float:
+    """Gasto total del taller entre dos fechas, ambas inclusive."""
+    return sum(_gasto_partes(desde, hasta))
+
+
+def precios_externos(df: pd.DataFrame) -> pd.DataFrame:
+    """Precio externo de cada orden y la regla de PRECIOS_EXTERNOS que se usó
+    (la primera que cumple familia, equipo, placa y tipo de mantenimiento)."""
+    equipo = df["Equipo"].fillna("").astype(str)
+    placa = df["Placa"].fillna("").astype(str).str.strip().str.replace(r"\.0$", "", regex=True)
+    regla = pd.Series(-1, index=df.index)
+    for i, r in enumerate(PRECIOS_EXTERNOS):
+        cumple = regla.eq(-1)
+        if "familia" in r:
+            cumple &= df["Familia_norm"].eq(r["familia"])
+        if "tipo" in r:
+            cumple &= df["Tipo_norm"].eq(r["tipo"])
+        if "equipo" in r:
+            cumple &= equipo.str.contains(r["equipo"], case=False, regex=True)
+        if "placa" in r:
+            cumple &= placa.eq(r["placa"])
+        regla[cumple] = i
+    if regla.eq(-1).any():
+        raise ValueError("PRECIOS_EXTERNOS necesita una última regla sin familia, equipo, placa ni tipo")
+    return pd.DataFrame({
+        "regla": regla,
+        "precio_ext": regla.map(lambda i: float(PRECIOS_EXTERNOS[i]["precio"])),
+        "respaldo": regla.map(lambda i: PRECIOS_EXTERNOS[i]["respaldo"]),
+    })
+
+
+def costeo_servicio(familia: str) -> float:
+    """Costo de un servicio de la familia según el archivo de costeo (el de
+    equipos de laboratorio si la familia no tiene hoja propia)."""
+    return COSTEO_SERVICIO.get(familia, COSTEO_SERVICIO_GENERAL)
 
 
 def equipos_atendidos(df: pd.DataFrame) -> pd.Series:
@@ -67,17 +115,49 @@ def equipos_atendidos(df: pd.DataFrame) -> pd.Series:
     return intervenido & ~df["Estado_norm"].eq("Repetido")
 
 
-def costo_cargado_taller(df: pd.DataFrame) -> dict:
-    """Costo "totalmente cargado" por equipo atendido en el año en curso,
-    calculado en tiempo real con lo efectivamente gastado y trabajado a la fecha:
+def equipos_comparativa(df: pd.DataFrame) -> pd.Series:
+    """Equipos que entran en la comparación con el precio externo: todos menos los
+    repetidos y los que no se pueden atender, o solo los atendidos (ver
+    CONTAR_POR_ATENDER en config)."""
+    if not CONTAR_POR_ATENDER:
+        return equipos_atendidos(df)
+    return ~df["Estado_norm"].eq("Repetido") & ~no_se_atienden(df)
 
-    - Personal: costo mensual de cada persona por los días que ha trabajado
-      entre su fecha de inicio y la fecha de corte de los datos (según
-      PERSONAL_ACTUAL en config), sin proyectar días futuros.
-    - Otros costos (área, insumos, EPP): prorrateados por la fracción del año
-      transcurrida, más el % de indirectos.
-    - Denominador: equipos atendidos a la fecha de los datos (ver
-      equipos_atendidos()); los que aún no se atienden no cuentan.
+
+def no_se_atienden(df: pd.DataFrame) -> pd.Series:
+    """Equipos sin atender cuya observación dice que no se van a atender (ver
+    OBS_NO_ATENDER en config)."""
+    obs = df["Observaciones"].fillna("").astype(str)
+    return (~equipos_atendidos(df) & ~df["Estado_norm"].eq("Repetido")
+            & obs.str.contains(OBS_NO_ATENDER, case=False, regex=True))
+
+
+def _fin_gasto(df: pd.DataFrame, corte: pd.Timestamp) -> pd.Timestamp:
+    """Hasta cuándo se cuenta el gasto: si la comparación incluye equipos por
+    atender, hasta el último contrato, porque falta pagar ese trabajo."""
+    por_atender = equipos_comparativa(df) & ~equipos_atendidos(df)
+    if not por_atender.any():
+        return corte
+    return max([corte] + [pd.Timestamp(p["fin"]) for p in PERSONAL_ACTUAL])
+
+
+def costo_marginal(df: pd.DataFrame) -> pd.Series:
+    """Costo marginal de cada orden: el registrado; si no tiene, el promedio de
+    su familia (o el del taller, si en la familia nadie lo registró)."""
+    costo = df["Costo Total Mantenimiento"].where(df["Costo Total Mantenimiento"] > 0)
+    return costo.fillna(costo.groupby(df["Familia_norm"]).transform("mean")).fillna(costo.mean()).fillna(0.0)
+
+
+def costo_cargado_taller(df: pd.DataFrame) -> dict:
+    """Costo "totalmente cargado" por equipo en el año en curso:
+
+    - Personal: costo mensual de cada persona por los días vinculados entre su
+      fecha de inicio y el final del conteo (según PERSONAL_ACTUAL en config).
+    - Otros costos (área, insumos, EPP): prorrateados por los mismos meses, más
+      el % de indirectos.
+    - Denominador: los equipos de la comparación (ver equipos_comparativa()). Si
+      incluye equipos por atender, el gasto va hasta el último contrato
+      (ver _fin_gasto()); si no, hasta la fecha de corte de los datos.
 
     Se compara contra el modelo 2025 ($65.192.289 / 175 = $372.527), que queda
     solo como referencia histórica.
@@ -85,25 +165,28 @@ def costo_cargado_taller(df: pd.DataFrame) -> dict:
     ref_2025 = MODELO_2025["costo_anual"] / MODELO_2025["mantenimientos"]
 
     atendidos = df[equipos_atendidos(df)]
-    n_atendidos = len(atendidos)
+    n_equipos = int(equipos_comparativa(df).sum())
     fecha_max = atendidos["fecha_ref"].max()
 
-    if not n_atendidos or pd.isna(fecha_max):
+    if atendidos.empty or pd.isna(fecha_max):
         return {"real": round(ref_2025, 0), "ref_2025": round(ref_2025, 0),
-                "costo_acumulado": 0, "n_atendidos": 0, "delta_2025_pct": 0.0,
+                "costo_acumulado": 0, "n_equipos": 0, "n_por_atender": 0, "hasta": "—", "delta_2025_pct": 0.0,
                 "personas": _personas_activas(pd.Timestamp.today().normalize())}
 
-    # Desde el 1 de enero del año de los datos hasta la fecha de corte: cada
-    # persona cuenta desde su ingreso hasta su salida (o el corte, lo que
-    # ocurra primero), y el mes en curso cuenta proporcional al día.
-    costo_acumulado = _gasto_periodo(pd.Timestamp(fecha_max.year, 1, 1), fecha_max)
-    real = costo_acumulado / n_atendidos
+    # Desde que el taller empezó a funcionar hasta el final del conteo: cada
+    # persona cuenta desde su ingreso hasta su salida (o ese final, lo que
+    # ocurra primero), y el último mes cuenta proporcional al día.
+    hasta = _fin_gasto(df, fecha_max)
+    costo_acumulado = _gasto_periodo(_inicio_conteo(fecha_max), hasta)
+    real = costo_acumulado / n_equipos
 
     return {
         "real": round(real, 0),
         "ref_2025": round(ref_2025, 0),
         "costo_acumulado": round(costo_acumulado, 0),
-        "n_atendidos": n_atendidos,
+        "n_equipos": n_equipos,
+        "n_por_atender": n_equipos - len(atendidos),
+        "hasta": hasta.strftime("%d/%m/%Y"),
         "delta_2025_pct": round((real - ref_2025) / ref_2025 * 100, 1),
         # Personas vinculadas a la fecha de corte (no el total que pasó en el año)
         "personas": _personas_activas(fecha_max),
@@ -111,10 +194,15 @@ def costo_cargado_taller(df: pd.DataFrame) -> dict:
 
 
 def metricas_resumen(df: pd.DataFrame) -> dict:
+    # Hay solicitudes evaluadas antes de que el taller empezara (se atendieron
+    # después), pero el período del reporte va desde que empezó a funcionar.
     fecha_min = df["fecha_eval"].min()
     fecha_max = df["fecha_ref"].max()
+    if pd.notna(fecha_min) and pd.notna(fecha_max):
+        fecha_min = max(fecha_min, _inicio_conteo(fecha_max))
 
     return {
+        "inicio_taller": pd.Timestamp(INICIO_TALLER).strftime("%d/%m/%Y"),
         "periodo": f"{fmt_mes_es(fecha_min)} – {fmt_mes_es(fecha_max)}",
         # Corte = última fecha registrada en los datos, no el día en que se genera
         "fecha_corte": fecha_max.strftime("%d/%m/%Y") if pd.notna(fecha_max) else "—",
@@ -133,22 +221,21 @@ def metricas_ejecutivas(df: pd.DataFrame) -> dict:
     # del taller este año y contra el modelo 2025 (que queda de referencia).
     cargado = costo_cargado_taller(df)
 
-    # El ahorro se calcula de dos formas: contra el costo marginal de cada
-    # orden (lo registrado en GESPRO) y contra el costo cargado del taller
-    # (todo lo gastado en el año / intervenciones), que es lo que de verdad
-    # se dejaría de pagar si se tercerizara.
-    ahorro_total = 0.0
-    ahorro_cargado = 0.0
-    n_con_benchmark = 0
-    # Las "Bajas" se excluyen: dar de baja un equipo no se contrataría a la
-    # tarifa externa de mantenimiento, así que no generan ahorro comparable.
-    interv_bench = interv[interv["Tipo_norm"] != "Baja"]
-    for familia, ref_externo in BENCHMARKS_EXTERNOS.items():
-        sub = interv_bench[interv_bench["Familia_norm"] == familia]
-        if len(sub):
-            ahorro_total += (ref_externo - sub["Costo Total Mantenimiento"]).sum()
-            ahorro_cargado += (ref_externo - cargado["real"]) * len(sub)
-            n_con_benchmark += len(sub)
+    # El ahorro se calcula de tres formas: contra el costo marginal de cada
+    # orden (lo registrado en GESPRO), contra el costeo de servicio (que suma
+    # informe, EPP e indirectos) y contra el costo cargado del taller (todo lo
+    # gastado en el año / equipos de la comparación, con los salarios completos).
+    # Se cuentan todos los equipos de la comparación, tengan o no costo registrado.
+    comp = df[equipos_comparativa(df)]
+    comp = comp.join(precios_externos(comp))
+    externo = comp["precio_ext"].sum()
+    n_con_benchmark = len(comp)
+    ahorro_total = externo - costo_marginal(comp).sum()
+    ahorro_costeo = externo - sum(costeo_servicio(f) for f in comp["Familia_norm"])
+    # De ese ahorro, lo que corresponde a los equipos ya atendidos
+    hechos = comp[equipos_atendidos(comp)]
+    ahorro_costeo_hoy = hechos["precio_ext"].sum() - sum(costeo_servicio(f) for f in hechos["Familia_norm"])
+    ahorro_cargado = externo - cargado["real"] * len(comp)
 
     prev = interv[interv["Tipo_norm"] == "Preventivo"]["Costo Total Mantenimiento"]
     corr = interv[interv["Tipo_norm"] == "Correctivo"]["Costo Total Mantenimiento"]
@@ -161,6 +248,8 @@ def metricas_ejecutivas(df: pd.DataFrame) -> dict:
         "costo_total": round(costo_total, 0),
         "n_total": n_total,
         "ahorro_internalizacion": round(ahorro_total, 0),
+        "ahorro_costeo": round(ahorro_costeo, 0),
+        "ahorro_costeo_hoy": round(ahorro_costeo_hoy, 0),
         "ahorro_cargado": round(ahorro_cargado, 0),
         "n_con_benchmark": n_con_benchmark,
         "prom_preventivo": round(prom_prev, 0),
@@ -171,79 +260,149 @@ def metricas_ejecutivas(df: pd.DataFrame) -> dict:
         "costo_cargado_2025": cargado["ref_2025"],
         "cargado_delta_2025_pct": cargado["delta_2025_pct"],
         "cargado_costo_acum": cargado["costo_acumulado"],
-        "cargado_n_atendidos": cargado["n_atendidos"],
+        "cargado_n_equipos": cargado["n_equipos"],
+        "cargado_por_atender": cargado["n_por_atender"],
+        "cargado_hasta": cargado["hasta"],
         "cargado_personas": cargado["personas"],
     }
 
 def datos_interno_externo(df: pd.DataFrame) -> dict:
-    # Sin "Bajas": la comparación contra tarifa externa solo aplica a
-    # mantenimientos que de verdad se tercerizarían.
-    interv = df[(df["Costo Total Mantenimiento"] > 0) & (df["Tipo_norm"] != "Baja")]
+    # Todos los equipos de la comparación, tengan o no costo registrado
+    interv = df[equipos_comparativa(df)]
+    atendidos = equipos_atendidos(interv)
+    interv = interv.assign(atendido=atendidos, marginal=costo_marginal(interv))
     # Promedio de todo el taller (no hay forma de repartir los gastos fijos
     # por familia), así que es el mismo valor en todas las filas.
     costo_cargado = costo_cargado_taller(df)["real"]
+    interv = interv.join(precios_externos(interv))
     filas = []
-    for familia, ref_externo in BENCHMARKS_EXTERNOS.items():
+    for familia in interv["Familia_norm"].value_counts().index:
         sub = interv[interv["Familia_norm"] == familia]
-        if len(sub) == 0:
-            continue
-        costo_interno_prom = sub["Costo Total Mantenimiento"].mean()
+        costo_interno_prom = sub["marginal"].mean()
         n = len(sub)
-        ahorro_unit = ref_externo - costo_interno_prom
+        ref_externo = float(sub["precio_ext"].mean())
+        costeo = costeo_servicio(familia)
+        ahorro_unit = ref_externo - costeo
         filas.append({
             "familia": familia,
             "n": int(n),
+            "por_atender": int((~sub["atendido"]).sum()),
             "costo_interno": round(float(costo_interno_prom), 0),
-            "costo_externo": ref_externo,
+            "costo_externo": round(ref_externo, 0),
+            "respaldo": {k: int(v) for k, v in sub["respaldo"].value_counts().items()},
             "ahorro_unit": round(float(ahorro_unit), 0),
             "ahorro_pct": round(float(ahorro_unit) / ref_externo * 100, 1) if ref_externo else 0,
             "ahorro_total": round(float(ahorro_unit) * n, 0),
+            "ahorro_total_marginal": round(float(ref_externo - costo_interno_prom) * n, 0),
+            "costeo": costeo,
             "costo_cargado": costo_cargado,
-            "ahorro_total_cargado": round((ref_externo - costo_cargado) * n, 0),
+            "ahorro_total_cargado": round(float(ref_externo - costo_cargado) * n, 0),
         })
-    familias_todas = sorted(interv["Familia_norm"].unique().tolist())
-    familias_pendientes = [f for f in familias_todas if f not in BENCHMARKS_EXTERNOS]
-    return {"filas": filas, "pendientes": familias_pendientes}
+    return {
+        "filas": filas,
+        "n": int(len(interv)),
+        "por_atender": int((~interv["atendido"]).sum()),
+        "sin_costo": int((~(interv["Costo Total Mantenimiento"] > 0)).sum()),
+        "respaldo": {k: int(v) for k, v in interv["respaldo"].value_counts().items()},
+    }
+
+def _reparto_tiempo(equipos: pd.DataFrame, inicio: pd.Timestamp, hasta: pd.Timestamp,
+                    valor: float, valor_bajo: float) -> dict:
+    """Horas pagadas contra horas registradas en mantenimiento, e índice de
+    viabilidad según la parte del tiempo que ocupa el mantenimiento. Solo se
+    reparten los salarios (con sus indirectos): área, insumos y EPP siempre se
+    le cargan completos a mantenimiento.
+    """
+    horas_pagadas = HORAS_MES_PERSONA * sum(_meses_persona(p, inicio, hasta) for p in PERSONAL_ACTUAL)
+    # Una orden con 2 personas ocupa el doble de horas (0 = sin dato, se toma 1)
+    horas = equipos["Tiempo diagnostico"].fillna(0) + equipos["Tiempo mantenimiento"].fillna(0)
+    horas = horas * equipos["Personal"].fillna(1).clip(lower=1)
+    con_horas = horas > 0
+    registradas = float(horas.sum())
+    # Estimación: los equipos sin horas al promedio de los demás, más el informe de cada uno
+    estimadas = (registradas + float((~con_horas).sum()) * (horas[con_horas].mean() if con_horas.any() else 0)
+                 + HORAS_INFORME * len(equipos))
+
+    personal, otros = _gasto_partes(inicio, hasta)
+
+    def fila(parte):
+        gasto = personal * parte + otros
+        return {"parte": parte, "gasto": round(gasto, 0),
+                "indice": round(valor / gasto, 2) if gasto else None,
+                "indice_bajo": round(valor_bajo / gasto, 2) if gasto else None}
+
+    def maxima(v):
+        """Mayor parte del tiempo en mantenimiento con la que el índice llega a 1."""
+        return min(max((v - otros) / personal, 0.0), 1.0) if personal else 1.0
+
+    otras = sum(f["pct"] for f in OTRAS_FUNCIONES)
+    if not 0 <= otras < 1:
+        raise ValueError("OTRAS_FUNCIONES debe sumar menos de 1 (100% del tiempo)")
+
+    return {
+        "horas_pagadas": round(horas_pagadas, 0),
+        "horas_registradas": round(registradas, 0),
+        "horas_estimadas": round(estimadas, 0),
+        "n_sin_horas": int((~con_horas).sum()),
+        "pct_registradas": registradas / horas_pagadas if horas_pagadas else 0,
+        "pct_estimadas": estimadas / horas_pagadas if horas_pagadas else 0,
+        "filas": [fila(p / 100) for p in range(100, 30, -10)],
+        "parte_max": maxima(valor),
+        "parte_max_bajo": maxima(valor_bajo),
+        "funciones": OTRAS_FUNCIONES,
+        # Con las funciones registradas; None mientras no haya ninguna
+        "real": fila(1 - otras) if OTRAS_FUNCIONES else None,
+    }
+
 
 def datos_viabilidad(df: pd.DataFrame) -> dict:
     """Índice de viabilidad: valor de los servicios a precio externo ÷ gasto
     del taller, por mes y en el año. Mayor que 1 = el taller produjo más de lo
     que habría costado tercerizar esos mismos servicios.
 
-    - Servicios: equipos atendidos sin las bajas (dar de baja no se contrataría
-      a tarifa de mantenimiento), ubicados en el mes de su fecha de referencia
-      (fin, finalización o diagnóstico). Los que no tienen ninguna fecha suman
-      al año pero no a un mes.
-    - Gasto: el mismo cálculo del costo cargado, mes por mes.
+    - Servicios: los equipos de la comparación (ver equipos_comparativa()). Los
+      atendidos van en el mes de su fecha de referencia (fin, finalización o
+      diagnóstico); los atendidos sin fecha y los que están por atender suman
+      al total pero no a un mes.
+    - Gasto: el mismo cálculo del costo cargado, mes por mes. El total llega hasta
+      el último contrato si hay equipos por atender (ver _fin_gasto()).
     - Punto de equilibrio: costo de un mes con el personal vinculado al corte
       ÷ valor promedio por servicio.
     """
     atendidos = equipos_atendidos(df)
-    serv = df[atendidos & df["Tipo_norm"].ne("Baja")].copy()
+    serv = df[equipos_comparativa(df)].copy()
+    serv["atendido"] = atendidos[serv.index]
     corte = df.loc[atendidos, "fecha_ref"].max()
     if serv.empty or pd.isna(corte):
         return {"meses": [], "servicios": 0}
 
-    serv["valor"] = serv["Familia_norm"].map(precio_externo)
-    # Sensibilidad: las familias sin cotización valoradas con la cotización más baja
-    precio_bajo = min(BENCHMARKS_EXTERNOS.values(), default=PRECIO_EXTERNO_GENERAL)
-    serv["valor_bajo"] = serv["Familia_norm"].map(lambda f: BENCHMARKS_EXTERNOS.get(f, precio_bajo))
-    serv["terminado"] = (serv["fecha_fin"].notna() | (serv["Tiempo mantenimiento"] > 0)
-                         | serv["Estado_norm"].eq("Finalizada"))
+    serv = serv.join(precios_externos(serv))
+    serv["valor"] = serv["precio_ext"]
+    serv["costeo"] = serv["Familia_norm"].map(costeo_servicio)
+    # Escenario bajo: lo que no tiene horas de mantenimiento vale solo una visita
+    sin_horas_mtto = ~(serv["Tiempo mantenimiento"] > 0)
+    serv["valor_bajo"] = serv["valor"].mask(sin_horas_mtto, serv["valor"].clip(upper=PRECIO_VISITA))
+    serv["terminado"] = serv["atendido"] & (serv["fecha_fin"].notna() | (serv["Tiempo mantenimiento"] > 0)
+                                            | serv["Estado_norm"].eq("Finalizada"))
     serv["mes"] = serv["fecha_ref"].dt.to_period("M")
 
-    inicio_anio = pd.Timestamp(corte.year, 1, 1)
+    inicio = _inicio_conteo(corte)
     meses = []
-    for mes in pd.period_range(inicio_anio, corte, freq="M"):
-        desde = mes.start_time.normalize()
+    for mes in pd.period_range(inicio, corte, freq="M"):
+        desde = max(mes.start_time.normalize(), inicio)
         hasta = min(mes.end_time.normalize(), corte)
-        s = serv[serv["mes"] == mes]
+        # Aclaración para los meses que no se cuentan completos
+        nota = ""
+        if desde > mes.start_time.normalize():
+            nota = f" (desde el {desde.day})"
+        elif hasta < mes.end_time.normalize():
+            nota = f" (al {hasta.day})"
+        s = serv[serv["atendido"] & (serv["mes"] == mes)]
         gasto = _gasto_periodo(desde, hasta)
         valor = float(s["valor"].sum())
         meses.append({
             "mes": fmt_mes_es(desde),
-            "parcial": hasta < mes.end_time.normalize(),
-            "hasta": int(hasta.day),
+            "nota": nota,
             "personas": _personas_activas(hasta),
             "servicios": int(len(s)),
             "terminados": int(s["terminado"].sum()),
@@ -252,10 +411,41 @@ def datos_viabilidad(df: pd.DataFrame) -> dict:
             "indice": round(valor / gasto, 2) if gasto else None,
         })
 
-    sin_fecha = serv[serv["fecha_ref"].isna()]
-    gasto_total = _gasto_periodo(inicio_anio, corte)
+    sin_fecha = serv[serv["atendido"] & serv["fecha_ref"].isna()]
+    # Lo que falta: equipos por atender y el gasto desde el corte hasta el final
+    por_atender = serv[~serv["atendido"]]
+    fin = _fin_gasto(df, corte)
+    gasto_hoy = _gasto_periodo(inicio, corte)
+    valor_hoy = float(serv.loc[serv["atendido"], "valor"].sum())
+    gasto_total = _gasto_periodo(inicio, fin)
+    gasto_falta, valor_falta = gasto_total - gasto_hoy, float(por_atender["valor"].sum())
     valor_total = float(serv["valor"].sum())
     valor_prom = valor_total / len(serv)
+    valor_bajo = float(serv["valor_bajo"].sum())
+
+    # Costeo de servicio contra precio externo, familia por familia
+    costeo_total = float(serv["costeo"].sum())
+    familias = []
+    for f, n in serv["Familia_norm"].value_counts().items():
+        sub = serv[serv["Familia_norm"] == f]
+        familias.append({
+            "familia": f,
+            "n": int(n),
+            "costeo": costeo_servicio(f),
+            "costeo_general": f not in COSTEO_SERVICIO,
+            "precio": round(float(sub["valor"].mean()), 0),
+            "costeo_total": costeo_servicio(f) * int(n),
+            "valor_total": float(sub["valor"].sum()),
+        })
+
+    # De dónde sale cada precio (solo las reglas que se usaron)
+    precios = []
+    for i, sub in serv.groupby("regla"):
+        r = PRECIOS_EXTERNOS[i]
+        precios.append({"grupo": r["grupo"], "n": int(len(sub)), "precio": r["precio"],
+                        "respaldo": r["respaldo"], "fuente": r["fuente"], "total": float(sub["valor"].sum())})
+    por_respaldo = serv.groupby("respaldo")["valor"].agg(["size", "sum"])
+    respaldo = {k: {"n": int(x["size"]), "valor": float(x["sum"])} for k, x in por_respaldo.iterrows()}
 
     personas_corte = _personas_activas(corte)
     costo_mes = (sum(p["costo_mensual"] for p in PERSONAL_ACTUAL
@@ -271,21 +461,40 @@ def datos_viabilidad(df: pd.DataFrame) -> dict:
         "sin_fecha_n": int(len(sin_fecha)),
         "sin_fecha_terminados": int(sin_fecha["terminado"].sum()),
         "sin_fecha_valor": round(float(sin_fecha["valor"].sum()), 0),
-        "bajas": int((atendidos & df["Tipo_norm"].eq("Baja")).sum()),
+        "bajas": int(serv["Tipo_norm"].eq("Baja").sum()),
+        "no_se_atienden": int(no_se_atienden(df).sum()),
+        "atendidos": int(serv["atendido"].sum()),
+        "fin": fin.strftime("%d/%m/%Y"),
+        "corte": corte.strftime("%d/%m/%Y"),
+        "por_atender": {"n": int(len(por_atender)), "gasto": round(gasto_falta, 0), "valor": round(valor_falta, 0),
+                        "personas": _personas_activas(fin),
+                        "indice": round(valor_falta / gasto_falta, 2) if gasto_falta else None},
+        "valor_hoy": round(valor_hoy, 0),
+        "gasto_hoy": round(gasto_hoy, 0),
+        "indice_hoy": round(valor_hoy / gasto_hoy, 2) if gasto_hoy else None,
         "gasto": round(gasto_total, 0),
         "valor": round(valor_total, 0),
         "indice": round(valor_total / gasto_total, 2) if gasto_total else None,
-        "precio_bajo": precio_bajo,
-        "indice_bajo": round(float(serv["valor_bajo"].sum()) / gasto_total, 2) if gasto_total else None,
+        "precio_visita": PRECIO_VISITA,
+        "sin_horas_mtto": int(sin_horas_mtto.sum()),
+        "precios": precios,
+        "respaldo": respaldo,
+        "valor_bajo": round(valor_bajo, 0),
+        "indice_bajo": round(valor_bajo / gasto_total, 2) if gasto_total else None,
+        "familias": familias,
+        "costeo_total": round(costeo_total, 0),
+        "n_costeo_general": sum(f["n"] for f in familias if f["costeo_general"]),
+        "n_preventivo": int(serv["Tipo_norm"].eq("Preventivo").sum()),
+        "tiempo": _reparto_tiempo(serv, inicio, fin, valor_total, valor_bajo),
         "meses_viables": [m["mes"] for m in meses if m["indice"] is not None and m["indice"] >= 1],
         "n_meses_personal": len(con_personal),
-        "prom_mes": round(sum(m["servicios"] for m in con_personal) / len(con_personal), 1) if con_personal else 0,
+        # Los meses incompletos (el de inicio y el del corte) cuentan por sus días
+        "prom_mes": round(sum(m["servicios"] for m in meses) / _meses_entre(inicio, corte), 1) if meses else 0,
         "valor_prom": round(valor_prom, 0),
         "personas_corte": personas_corte,
         "costo_mes": round(costo_mes, 0),
         "equilibrio_mes": round(equilibrio, 1) if equilibrio else None,
         "equilibrio_persona": round(equilibrio / personas_corte, 1) if equilibrio and personas_corte else None,
-        "familias_general": sorted(set(serv["Familia_norm"]) - set(BENCHMARKS_EXTERNOS)),
     }
 
 

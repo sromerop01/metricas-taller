@@ -12,7 +12,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from metricas_taller_mtto_int.config import BENCHMARKS_EXTERNOS, COLORES, PRECIO_EXTERNO_GENERAL
+from metricas_taller_mtto_int.config import (
+    COLORES,
+    HORAS_MES_PERSONA,
+)
 from metricas_taller_mtto_int.metricas import (
     datos_alcance,
     datos_calidad,
@@ -93,25 +96,26 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
         <tr>
           <td><strong>{E(r['familia'])}</strong></td>
           <td style="text-align:right"><span class="badge badge-blue">{r['n']}</span></td>
-          <td style="text-align:right">${r['costo_interno']:,.0f}</td>
+          <td style="text-align:right">{r['por_atender']}</td>
           <td style="text-align:right">${r['costo_externo']:,.0f}</td>
-          <td style="text-align:right">${r['ahorro_unit']:,.0f}</td>
-          <td style="text-align:right"><span class="badge badge-green">{r['ahorro_pct']:.0f}%</span></td>
-          <td style="text-align:right"><strong>{fmt_cop(r['ahorro_total'])}</strong></td>
+          <td style="text-align:right">${r['costo_interno']:,.0f}</td>
+          <td style="text-align:right">${r['costeo']:,.0f}</td>
           <td style="text-align:right">{fmt_cop(r['costo_cargado'])}</td>
+          <td style="text-align:right"><span class="badge badge-green">{r['ahorro_pct']:.0f}%</span></td>
+          <td style="text-align:right">{fmt_cop(r['ahorro_total_marginal'])}</td>
+          <td style="text-align:right"><strong>{fmt_cop(r['ahorro_total'])}</strong></td>
           <td style="text-align:right"><strong>{fmt_cop(r['ahorro_total_cargado'])}</strong></td>
         </tr>""" for r in ie["filas"])
 
-    chips_pendientes = ''.join(f'<span class="pendiente-chip">{E(fp)}</span>' for fp in ie["pendientes"])
-
-    # A qué intervenciones aplica el ahorro (solo familias con referencia externa)
+    # A qué equipos aplica el ahorro
     if ie["filas"]:
-        familias_ie = [r["familia"] for r in ie["filas"]]
-        nombres_ie = (familias_ie[0] if len(familias_ie) == 1
-                      else ", ".join(familias_ie[:-1]) + " y " + familias_ie[-1])
-        ahorro_alcance = f"{ejec['n_con_benchmark']} interv. de {E(nombres_ie)}"
+        ahorro_alcance = f"{ie['n']} equipos"
+        if ie["por_atender"]:
+            ahorro_alcance += (f": {ie['n'] - ie['por_atender']} atendidos ({fmt_cop(ejec['ahorro_costeo_hoy'])} con costeo)"
+                               f" y {ie['por_atender']} por atender")
+        ahorro_alcance += " · precios externos en parte supuestos"
     else:
-        ahorro_alcance = "aún no hay referencias externas"
+        ahorro_alcance = "aún no hay equipos para comparar"
 
     # ── Viabilidad: tabla mensual con el índice en verde si el mes se pagó solo ──
     def fmt_ind(x):
@@ -135,19 +139,75 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
         </tr>"""
 
     filas_viab = ''.join(
-        fila_viab(m["mes"] + (f" (al {m['hasta']})" if m["parcial"] else ""), m["personas"],
+        fila_viab(m["mes"] + m["nota"], m["personas"],
                   m["servicios"], m["terminados"], fmt_cop(m["gasto"]), fmt_cop(m["valor"]),
                   badge_ind(m["indice"]))
         for m in viab["meses"])
     if viab.get("sin_fecha_n"):
         filas_viab += fila_viab("Sin ninguna fecha", "—", viab["sin_fecha_n"], viab["sin_fecha_terminados"],
                                 "—", fmt_cop(viab["sin_fecha_valor"]), "—")
+    falta = viab.get("por_atender", {"n": 0})
+    if falta["n"]:
+        filas_viab += fila_viab("Por atender (hasta el " + viab["fin"] + ")", falta["personas"], falta["n"], 0,
+                                fmt_cop(falta["gasto"]), fmt_cop(falta["valor"]), badge_ind(falta["indice"]))
     if viab["servicios"]:
-        filas_viab += fila_viab("Total del año", "—", viab["servicios"], viab["terminados"],
+        filas_viab += fila_viab("Total", "—", viab["servicios"], viab["terminados"],
                                 fmt_cop(viab["gasto"]), fmt_cop(viab["valor"]), badge_ind(viab["indice"]),
                                 negrita=True)
 
-    precios_viab = " · ".join(f"{E(f)} {fmt_cop(p)}" for f, p in BENCHMARKS_EXTERNOS.items())
+    # De dónde sale cada precio externo
+    RESPALDO = {"cotizacion": ("Cotización", "badge-green"), "parecido": ("Supuesto, por parecido", "badge-amber"),
+                "costeo": ("Costeo, sin cotización", "badge-amber")}
+    filas_precios = ''.join(f"""
+        <tr>
+          <td><strong>{E(r['grupo'])}</strong></td>
+          <td style="text-align:right">{r['n']}</td>
+          <td style="text-align:right">{fmt_cop(r['precio'])}</td>
+          <td><span class="badge {RESPALDO[r['respaldo']][1]}">{RESPALDO[r['respaldo']][0]}</span></td>
+          <td style="font-size:12px;color:#5f5e5a">{E(r['fuente'])}</td>
+        </tr>""" for r in viab.get("precios", []))
+    resp = lambda k: viab.get("respaldo", {}).get(k, {"n": 0, "valor": 0})
+
+    # Costeo de servicio contra precio externo, por familia
+    filas_costeo = ''.join(f"""
+        <tr>
+          <td><strong>{E(r['familia'])}</strong></td>
+          <td style="text-align:right">{r['n']}</td>
+          <td style="text-align:right">{fmt_cop(r['costeo'])}{' *' if r['costeo_general'] else ''}</td>
+          <td style="text-align:right">{fmt_cop(r['precio'])}</td>
+          <td style="text-align:right">{fmt_cop(r['costeo_total'])}</td>
+          <td style="text-align:right">{fmt_cop(r['valor_total'])}</td>
+        </tr>""" for r in viab.get("familias", []))
+    if viab["servicios"]:
+        filas_costeo += f"""
+        <tr>
+          <td><strong>Total</strong></td>
+          <td style="text-align:right"><strong>{viab['servicios']}</strong></td>
+          <td></td><td></td>
+          <td style="text-align:right"><strong>{fmt_cop(viab['costeo_total'])}</strong></td>
+          <td style="text-align:right"><strong>{fmt_cop(viab['valor'])}</strong></td>
+        </tr>"""
+
+    # Reparto del tiempo: índice según la parte que ocupa el mantenimiento
+    tiempo = viab.get("tiempo", {})
+    pct = lambda x: f"{x * 100:.0f}%"
+    filas_tiempo = ''.join(f"""
+        <tr>
+          <td>{pct(r['parte'])}{' (así se calcula hoy)' if r['parte'] == 1 and not tiempo['real'] else ''}</td>
+          <td style="text-align:right">{fmt_cop(r['gasto'])}</td>
+          <td style="text-align:right">{badge_ind(r['indice'])}</td>
+          <td style="text-align:right">{badge_ind(r['indice_bajo'])}</td>
+        </tr>""" for r in tiempo.get("filas", []))
+    if tiempo.get("real"):
+        r = tiempo["real"]
+        filas_funciones = ''.join(f"<li>{E(f['funcion'])}: {pct(f['pct'])}</li>" for f in tiempo["funciones"])
+        funciones_html = (f"<strong>Otras funciones del personal:</strong><ul style=\"padding-left:18px\">{filas_funciones}</ul>"
+                          f"Con ese reparto, mantenimiento ocupa el {pct(r['parte'])} del tiempo y el índice es "
+                          f"<strong>{fmt_ind(r['indice'])}</strong> ({fmt_ind(r['indice_bajo'])} en el escenario bajo).")
+    else:
+        funciones_html = ("<strong>Falta un dato:</strong> todavía no se ha registrado qué otras funciones tiene el "
+                          "personal ni cuánto tiempo les dedica. Por eso la tabla muestra varios repartos posibles y el "
+                          "índice del año sigue cargando todo el tiempo a mantenimiento.")
 
     # Tablas de "Intervenciones y datos pendientes": comparten el mismo juego de
     # columnas, pero cada tabla omite las que no tienen ningún dato en sus filas
@@ -194,9 +254,10 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
         "FECHA_CORTE": m["fecha_corte"],
         "FECHA_GENERACION": m["fecha_generacion"],
         "PERIODO": m["periodo"],
+        "INICIO_TALLER": m["inicio_taller"],
         "N_TOTAL": ejec["n_total"],
         "COSTO_TOTAL": fmt_cop(ejec["costo_total"]),
-        "AHORRO": fmt_cop(ejec["ahorro_internalizacion"]),
+        "AHORRO_COSTEO": fmt_cop(ejec["ahorro_costeo"]),
         "AHORRO_CARGADO": fmt_cop(ejec["ahorro_cargado"]),
         # Verde solo si internalizar también ahorra con el costo cargado
         "AHORRO_CLASE": "metric-success" if ejec["ahorro_cargado"] >= 0 else "metric-warning",
@@ -210,7 +271,9 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
         "COSTO_ACUM_TALLER": fmt_cop(ejec["cargado_costo_acum"]),
         "PERSONAS_TALLER": ejec["cargado_personas"],
         "DELTA_CARGADO_2025": f"{'+' if ejec['cargado_delta_2025_pct'] >= 0 else '-'}{abs(ejec['cargado_delta_2025_pct']):.0f}%",
-        "N_ATENDIDOS": ejec["cargado_n_atendidos"],
+        "N_EQUIPOS": ejec["cargado_n_equipos"],
+        "N_POR_ATENDER": ejec["cargado_por_atender"],
+        "CARGADO_HASTA": ejec["cargado_hasta"],
         "N_ATEND_SIN_COSTO": cal["atendidos_sin_costo_n"],
         "HIST_SIN_FECHA": (f" {hist['n_sin_fecha']} equipos atendidos sin ninguna fecha no aparecen."
                            if hist["n_sin_fecha"] else ""),
@@ -232,13 +295,16 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
 
         # Interno vs externo (secciones ocultas si no hay datos)
         "IE_MENSAJE_VACIO": "" if ie["filas"] else
-            '<div class="card" style="color:#5f5e5a">Todavía no hay cotizaciones externas registradas '
-            'para ninguna familia. Agrega referencias en BENCHMARKS_EXTERNOS para que esta página se llene.</div>',
+            '<div class="card" style="color:#5f5e5a">Todavía no hay equipos para comparar.</div>',
         "IE_OCULTAR": "" if ie["filas"] else ' style="display:none"',
-        "PEND_OCULTAR": "" if ie["pendientes"] else ' style="display:none"',
         "H_IE_BAR": max(220, len(ie["filas"]) * 95),
         "FILAS_IE": filas_ie,
-        "CHIPS_PENDIENTES": chips_pendientes,
+        "IE_N": ie["n"],
+        "IE_POR_ATENDER": ie["por_atender"],
+        "IE_SIN_COSTO": ie["sin_costo"],
+        "IE_R_COT": ie["respaldo"].get("cotizacion", 0),
+        "IE_R_PAR": ie["respaldo"].get("parecido", 0),
+        "IE_R_COS": ie["respaldo"].get("costeo", 0),
 
         # Viabilidad
         "VIAB_INDICE": fmt_ind(viab.get("indice")),
@@ -255,15 +321,43 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
         "VIAB_COSTO_MES": fmt_cop(viab.get("costo_mes", 0)),
         "VIAB_PROM_MES": f"{viab.get('prom_mes', 0):.0f}",
         "VIAB_SERVICIOS": viab["servicios"],
-        "VIAB_SIN_TERMINAR": viab["servicios"] - viab.get("terminados", 0),
+        "VIAB_ATENDIDOS": viab.get("atendidos", 0),
+        "VIAB_POR_ATENDER": falta["n"],
+        "VIAB_NO_ATENDER": viab.get("no_se_atienden", 0),
+        "VIAB_FIN": viab.get("fin", "—"),
+        "VIAB_CORTE": viab.get("corte", "—"),
+        "VIAB_INDICE_HOY": fmt_ind(viab.get("indice_hoy")),
+        "VIAB_SIN_TERMINAR": viab.get("atendidos", 0) - viab.get("terminados", 0),
         "VIAB_BAJAS": viab.get("bajas", 0),
-        "VIAB_PRECIOS": precios_viab,
-        "VIAB_FAM_GENERAL": E(", ".join(viab.get("familias_general", []))),
-        "VIAB_PRECIO_GENERAL": fmt_cop(PRECIO_EXTERNO_GENERAL),
-        "VIAB_PRECIO_BAJO": fmt_cop(viab.get("precio_bajo", 0)),
+        "FILAS_PRECIOS": filas_precios,
+        "RESP_N_COT": resp("cotizacion")["n"],
+        "RESP_N_PAR": resp("parecido")["n"],
+        "RESP_N_COS": resp("costeo")["n"],
+        "RESP_V_COT": fmt_cop(resp("cotizacion")["valor"]),
+        "RESP_V_PAR": fmt_cop(resp("parecido")["valor"]),
+        "RESP_V_COS": fmt_cop(resp("costeo")["valor"]),
+        "VIAB_SIN_HORAS": viab.get("sin_horas_mtto", 0),
+        "VIAB_PRECIO_VISITA": fmt_cop(viab.get("precio_visita", 0)),
         "VIAB_INDICE_BAJO": fmt_ind(viab.get("indice_bajo")),
         "VIAB_VALOR_PROM": fmt_cop(viab.get("valor_prom", 0)),
         "FILAS_VIAB": filas_viab,
+        "FILAS_COSTEO": filas_costeo,
+        "COSTEO_TOTAL": fmt_cop(viab.get("costeo_total", 0)),
+        "COSTEO_FALTANTE": fmt_cop(viab.get("gasto", 0) - viab.get("costeo_total", 0)),
+        "COSTEO_N_GENERAL": viab.get("n_costeo_general", 0),
+        "COSTEO_N_OTROS_TIPOS": viab["servicios"] - viab.get("n_preventivo", 0),
+        "FILAS_TIEMPO": filas_tiempo,
+        "FUNCIONES": funciones_html,
+        "H_PAGADAS": f"{tiempo.get('horas_pagadas', 0):,.0f}",
+        "H_MES": HORAS_MES_PERSONA,
+        "H_REGISTRADAS": f"{tiempo.get('horas_registradas', 0):,.0f}",
+        "H_PCT_REG": pct(tiempo.get("pct_registradas", 0)),
+        "H_ESTIMADAS": f"{tiempo.get('horas_estimadas', 0):,.0f}",
+        "H_PCT_EST": pct(tiempo.get("pct_estimadas", 0)),
+        "H_SIN_HORAS": tiempo.get("n_sin_horas", 0),
+        # Hacia abajo: con 73,65% de equilibrio, 74% ya no alcanza
+        "PARTE_MAX": f"{math.floor(tiempo.get('parte_max', 0) * 100)}%",
+        "PARTE_MAX_BAJO": f"{math.floor(tiempo.get('parte_max_bajo', 0) * 100)}%",
 
         # Datos pendientes
         "CAL_N_TOTAL": cal["n_total"],
