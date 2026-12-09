@@ -80,6 +80,34 @@ CONTAR_POR_ATENDER = True
 # se reconocen por la columna Observaciones de GESPRO (expresión regular).
 OBS_NO_ATENDER = r"no se encontr[oó] el equipo|no se revis[oó] porque"
 
+# ─── FAMILIA DE EQUIPOS SIN CLASIFICAR ──────────────────────────────────────
+# Familia de los equipos que no la tienen en GESPRO, por placa. Si GESPRO ya trae una
+# familia, se usa la de GESPRO.
+FAMILIA_POR_PLACA = {
+    "Equipos de Medición y Control": [
+        "139529", "139530", "139531", "123483",  # analizadores de gases
+        "122779", "46614", "143753",             # medidores de área foliar
+        "55087", "80783", "640388",              # refractómetros
+        "143973", "143972",                      # medidores de fotosíntesis
+        "55494",   # balanza
+        "56172",   # clorofilómetro
+        "116999",  # detector de fluorescencia
+        "56174",   # radiómetros
+        "136011",  # dinamómetro
+        "136070",  # GPS
+        "143773",  # registrador de laboratorio
+        "149107",  # "medidor": por confirmar qué mide
+        "152187",  # lector de microplacas
+    ],
+    "Otros equipos de laboratorio": [
+        "134801",  # autoclave
+        "128875",  # equipo de ósmosis: por confirmar si purifica agua o mide
+    ],
+    "Equipos de calentamiento": [
+        "129965",  # horno
+    ],
+}
+
 # ─── COSTEO DE SERVICIO ─────────────────────────────────────────────────────
 # Costo de un servicio según el archivo de costeo por familias
 # (Costeo_Familia_equipos_MTTO.xlsx, "Total Costo de mantenimiento" de cada hoja):

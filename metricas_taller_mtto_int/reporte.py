@@ -297,6 +297,8 @@ def generar_html(df: pd.DataFrame, ruta_out: str):
         "IE_MENSAJE_VACIO": "" if ie["filas"] else
             '<div class="card" style="color:#5f5e5a">Todavía no hay equipos para comparar.</div>',
         "IE_OCULTAR": "" if ie["filas"] else ' style="display:none"',
+        "NOTA_FAMILIAS": (f"{n_prop} equipos no tienen familia en GESPRO; aquí se les puso una según su nombre."
+                          if (n_prop := int(df["familia_propuesta"].sum())) else ""),
         "H_IE_BAR": max(220, len(ie["filas"]) * 95),
         "FILAS_IE": filas_ie,
         "IE_N": ie["n"],

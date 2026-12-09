@@ -2,6 +2,8 @@
 
 import pandas as pd
 
+from metricas_taller_mtto_int.config import FAMILIA_POR_PLACA
+
 # ─── FORMATO DE FECHAS EN ESPAÑOL (strftime %b depende del locale del sistema) ──
 
 MESES_ES = ("ene", "feb", "mar", "abr", "may", "jun",
@@ -77,6 +79,11 @@ def cargar_datos(ruta: str) -> pd.DataFrame:
             .str.replace(r"^Obsol\w*$", "Baja", regex=True))
     df["Tipo_norm"]    = tipo.mask(tipo.eq("")).fillna("Sin clasificar")
     df["Familia_norm"] = unificar_variantes(df["Familia/Tipo"], "Sin clasificar")
+    # Lo que GESPRO trae sin familia toma la de FAMILIA_POR_PLACA
+    placa = df["Placa"].fillna("").astype(str).str.strip().str.replace(r"\.0$", "", regex=True)
+    propuesta = placa.map({p: f for f, placas in FAMILIA_POR_PLACA.items() for p in placas})
+    df["familia_propuesta"] = df["Familia_norm"].eq("Sin clasificar") & propuesta.notna()
+    df["Familia_norm"] = df["Familia_norm"].mask(df["familia_propuesta"], propuesta)
     df["Facultad_norm"]= unificar_variantes(df["Facultad"], "Sin facultad")
     df["Estado_norm"]  = (df["Estado de Orden"].str.strip().str.capitalize()
                           .replace({"Finalizado": "Finalizada"}))
